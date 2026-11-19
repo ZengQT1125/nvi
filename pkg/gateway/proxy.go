@@ -408,6 +408,8 @@ func (g *Gateway) HandleGeminiContent(c *fiber.Ctx) error {
 
 func (g *Gateway) executeOpenAINonStream(ctx context.Context, translatedBody []byte, model, promptStr string, temperature *float64, estTokens int, masterKey *models.MasterKey, affinityID string) proxyResult {
 	cfg := loadSystemConfig()
+	// 后台配置的参数覆盖只作用于最终上游请求体，不影响网关自己的路由/缓存判断。
+	translatedBody = applyParamOverrides(cfg.ParamOverrides, translatedBody)
 	diagnostics := newUpstreamAttemptDiagnostics("chat.nonstream")
 	cacheEnabled := shouldUseSemanticCache(temperature)
 	if cacheEnabled {

@@ -66,6 +66,8 @@ type systemConfigResponse struct {
 	AnonymousAccess         bool   `json:"anonymousAccess"`
 	// BypassProxyModels 命中的模型直连官方地址，不走 UpstreamBaseURL。
 	BypassProxyModels []string `json:"bypassProxyModels"`
+	// ParamOverrides 是转发上游前合并进请求体的参数覆盖（JSON 对象字符串）。
+	ParamOverrides string `json:"paramOverrides"`
 }
 
 type updateSystemConfigRequest struct {
@@ -86,6 +88,8 @@ type updateSystemConfigRequest struct {
 	AnonymousAccess         *bool   `json:"anonymousAccess"`
 	// BypassProxyModels 命中的模型直连官方地址，不走 UpstreamBaseURL。
 	BypassProxyModels *[]string `json:"bypassProxyModels"`
+	// ParamOverrides 是转发上游前合并进请求体的参数覆盖（JSON 对象字符串）。
+	ParamOverrides *string `json:"paramOverrides"`
 }
 
 func AddAPIKey(sched *scheduler.Scheduler) fiber.Handler {
@@ -470,6 +474,13 @@ func UpdateSystemConfig(sched *scheduler.Scheduler) fiber.Handler {
 			return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 		}
 
+		// 参数覆盖在落库前先校验，避免保存一份永远无法生效的 JSON。
+		if req.ParamOverrides != nil {
+			if _, err := ParseParamOverrides(*req.ParamOverrides); err != nil {
+				return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+			}
+		}
+
 		var updatedConfig models.SystemConfig
 		err := db.UpdateStore(func(store *db.Store) error {
 			cfg := store.SystemConfig
@@ -478,6 +489,9 @@ func UpdateSystemConfig(sched *scheduler.Scheduler) fiber.Handler {
 			}
 			if req.BypassProxyModels != nil {
 				cfg.BypassProxyModels = *req.BypassProxyModels
+			}
+			if req.ParamOverrides != nil {
+				cfg.ParamOverrides = strings.TrimSpace(*req.ParamOverrides)
 			}
 			if req.SchedulerStrategy != nil {
 				cfg.SchedulerStrategy = strings.TrimSpace(*req.SchedulerStrategy)
@@ -561,6 +575,7 @@ func newSystemConfigResponse(cfg models.SystemConfig) systemConfigResponse {
 		EnableGemini:            cfg.EnableGemini,
 		AnonymousAccess:         cfg.AnonymousAccess,
 		BypassProxyModels:       cfg.BypassProxyModels,
+		ParamOverrides:          cfg.ParamOverrides,
 	}
 }
 
@@ -658,7 +673,7 @@ func newAPIKeyResponse(key models.APIKey) apiKeyResponse {
 
 // GatewayVersion 由构建流程注入，可在编译时通过 -ldflags 覆盖：
 //   go build -ldflags "-X nvidia-api-gateway/pkg/gateway.GatewayVersion=v1.2.3" ./main.go
-var GatewayVersion = "v4.3.0"
+var GatewayVersion = "v4.4.0"
 
 // AdminVersion 供管理后台显示后端版本号。
 // 该路由挂在 /admin 组内，已由 AdminAuthMiddleware 校验 X-Admin-Token。

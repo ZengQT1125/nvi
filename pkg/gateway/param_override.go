@@ -1,0 +1,96 @@
+package gateway
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+// 参数覆盖：后台「系统设置 → 参数覆盖」里维护的一段 JSON 对象。
+// 网关在把请求转发给上游之前，会把它合并进最终的上游请求体：
+//   - 上游请求体已有该字段 → 用覆盖值替换；
+//   - 上游请求体没有该字段 → 新增该字段；
+//   - 两边都是 JSON 对象时递归合并，数组/标量整体替换。
+//
+// 典型用法：在后台填 {"reasoning_effort":"high"}，客户端就不必每次自己带上
+// reasoning_effort 参数了；客户端即使传了别的值，也会被后台配置覆盖。
+
+// ParseParamOverrides 解析后台配置的参数覆盖 JSON。
+// 空字符串 / null 视为「未配置」，返回 (nil, nil)；
+// 非 JSON 对象（数组、字符串、数字等）返回错误。
+func ParseParamOverrides(raw string) (map[string]any, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+
+	decoder := json.NewDecoder(strings.NewReader(trimmed))
+	// 使用 json.Number 避免大整数 / 浮点数在合并时被 float64 改写精度。
+	decoder.UseNumber()
+
+	var value any
+	if err := decoder.Decode(&value); err != nil {
+		return nil, fmt.Errorf("参数覆盖不是合法 JSON：%v", err)
+	}
+	// 拒绝 JSON 之后的多余内容（例如 {"a":1} {"b":2}）。
+	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("参数覆盖不是合法 JSON：只允许一个 JSON 对象")
+	}
+	if value == nil {
+		return nil, nil
+	}
+
+	overrides, ok := value.(map[string]any)
+	if !ok {
+		return nil, errors.New("参数覆盖必须是 JSON 对象，例如 {\"reasoning_effort\":\"high\"}")
+	}
+	if len(overrides) == 0 {
+		return nil, nil
+	}
+	return overrides, nil
+}
+
+// applyParamOverrides 把参数覆盖合并进上游请求体。
+// 配置为空或非法、请求体不是 JSON 对象时原样返回，保证不影响正常转发。
+func applyParamOverrides(rawOverrides string, body []byte) []byte {
+	overrides, err := ParseParamOverrides(rawOverrides)
+	if err != nil || len(overrides) == 0 {
+		return body
+	}
+
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	var payload map[string]any
+	if err := decoder.Decode(&payload); err != nil || payload == nil {
+		return body
+	}
+
+	mergeJSONObjects(payload, overrides)
+
+	merged, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return merged
+}
+
+// mergeJSONObjects 把 src 递归合并进 dst：同名对象继续下钻，其余值直接覆盖。
+func mergeJSONObjects(dst, src map[string]any) {
+	for key, srcValue := range src {
+		dstValue, exists := dst[key]
+		if !exists {
+			dst[key] = srcValue
+			continue
+		}
+		dstObject, dstIsObject := dstValue.(map[string]any)
+		srcObject, srcIsObject := srcValue.(map[string]any)
+		if dstIsObject && srcIsObject {
+			mergeJSONObjects(dstObject, srcObject)
+			continue
+		}
+		dst[key] = srcValue
+	}
+}

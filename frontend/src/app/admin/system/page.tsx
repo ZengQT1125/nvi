@@ -27,6 +27,7 @@ interface SystemConfig {
   enableClaude: boolean;
   enableGemini: boolean;
   anonymousAccess: boolean;
+  paramOverrides: string;
 }
 
 const defaultConfig: SystemConfig = {
@@ -47,6 +48,7 @@ const defaultConfig: SystemConfig = {
   enableClaude: true,
   enableGemini: true,
   anonymousAccess: false,
+  paramOverrides: "",
 };
 
 // 按换行 / 逗号 / 分号切分模型名，去空去重。
@@ -64,6 +66,22 @@ function parseModelList(raw: string): string[] {
 
 function joinModelList(models?: string[]): string {
   return Array.isArray(models) ? models.join("\n") : "";
+}
+
+// 参数覆盖必须是 JSON 对象；空内容视为不覆盖。返回错误文案，校验通过返回 null。
+function validateParamOverrides(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return "参数覆盖不是合法 JSON，请检查格式。";
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    return '参数覆盖必须是 JSON 对象，例如 {"reasoning_effort":"high"}。';
+  }
+  return null;
 }
 
 export default function SystemConfigPage() {
@@ -117,6 +135,12 @@ export default function SystemConfigPage() {
   };
 
   const save = async () => {
+    const paramError = validateParamOverrides(config.paramOverrides);
+    if (paramError) {
+      setMessage(null);
+      setError(paramError);
+      return;
+    }
     setSaving(true);
     setMessage(null);
     setError(null);
@@ -136,7 +160,7 @@ export default function SystemConfigPage() {
           <div className="text-xs uppercase tracking-[0.24em] text-slate-400">系统设置</div>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">调整网关运行参数</h1>
           <p className="mt-3 text-sm leading-7 text-slate-500">
-            {"这里可以设置上游地址、重试次数、并发数、首包切换超时、健康探测超时和协议开关。保存后会立即生效；业务请求和健康检查统一使用系统默认出口。"}
+            {"这里可以设置上游地址、重试次数、并发数、首包切换超时、健康探测超时、参数覆盖和协议开关。保存后会立即生效；业务请求和健康检查统一使用系统默认出口。"}
           </p>
         </div>
       </section>
@@ -172,6 +196,22 @@ export default function SystemConfigPage() {
               <span className="text-sm text-slate-500">放行模型（不走上面的上游地址）</span>
               <Textarea value={bypassText} onChange={(e) => setBypassText(e.target.value)} placeholder={"每行一个模型名，例如：\ngoogle/diffusiongemma-26b-a4b-it"} disabled={loading} />
               <span className="block text-xs text-slate-400">每行一个，也支持逗号分隔。命中的模型会忽略上面的上游地址，直接请求 https://integrate.api.nvidia.com/v1。</span>
+            </label>
+            <label className="space-y-2 block">
+              <span className="text-sm text-slate-500">参数覆盖（JSON）</span>
+              <Textarea
+                value={config.paramOverrides}
+                onChange={(e) => updateField("paramOverrides", e.target.value)}
+                placeholder={'{\n  "reasoning_effort": "high"\n}'}
+                className="min-h-32 font-mono text-xs leading-6"
+                spellCheck={false}
+                disabled={loading}
+              />
+              <span className="block text-xs text-slate-400">
+                转发上游前合并进请求体：已有字段覆盖，没有的字段新增，嵌套对象递归合并。留空或 <code>{"{}"}</code> 表示不覆盖。填
+                <code className="mx-1">{"{\"reasoning_effort\":\"high\"}"}</code>
+                后，客户端就不必每次自己带该参数了。仅作用于对话类请求（Chat / Messages / Responses，含流式），Embeddings 与健康探测不受影响。
+              </span>
             </label>
             <div className="grid gap-4 md:grid-cols-2">
               <label className="space-y-2 block">

@@ -221,6 +221,8 @@ func (g *Gateway) executeTranslatedCompatStream(
 
 func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfig, key string, body []byte, operation, affinityID string) (*http.Response, io.Reader, context.CancelFunc, bool, error) {
 	cfg = models.NormalizeSystemConfig(cfg)
+	// 后台配置的参数覆盖只作用于最终上游请求体（包括流式请求），不影响网关自身的路由/缓存判断。
+	body = applyParamOverrides(cfg.ParamOverrides, body)
 	model := extractModelFromBody(body)
 	attemptBudget := sameKeyTransportRetryBudget(cfg) + 1
 	var lastErr error
