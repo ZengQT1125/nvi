@@ -28,13 +28,13 @@ func TestApplyParamOverridesAddsMissingField(t *testing.T) {
 	}
 }
 
-func TestApplyParamOverridesOverridesExistingField(t *testing.T) {
-	body := []byte(`{"reasoning_effort":"low","max_tokens":128}`)
+func TestApplyParamOverridesKeepsRequestValue(t *testing.T) {
+	body := []byte(`{"reasoning_effort":"xhigh","max_tokens":128}`)
 	merged := applyParamOverrides(`{"reasoning_effort":"high"}`, body)
 
 	payload := decodeBody(t, merged)
-	if payload["reasoning_effort"] != "high" {
-		t.Fatalf("reasoning_effort = %v, want high", payload["reasoning_effort"])
+	if payload["reasoning_effort"] != "xhigh" {
+		t.Fatalf("reasoning_effort = %v, want xhigh (request value wins)", payload["reasoning_effort"])
 	}
 	if payload["max_tokens"].(float64) != 128 {
 		t.Fatalf("max_tokens = %v, want 128", payload["max_tokens"])
@@ -50,17 +50,20 @@ func TestApplyParamOverridesDeepMergesObjects(t *testing.T) {
 	if !ok {
 		t.Fatalf("chat_template_kwargs = %#v", payload["chat_template_kwargs"])
 	}
-	if kwargs["thinking"] != false || kwargs["foo"] != "bar" {
+	// 请求已有的子字段保持请求值，请求缺失的子字段用后台值补齐。
+	if kwargs["thinking"] != true || kwargs["foo"] != "bar" {
 		t.Fatalf("chat_template_kwargs = %#v", kwargs)
 	}
+	// 数组整体以请求为准，后台数组不替换。
 	stop, ok := payload["stop"].([]any)
-	if !ok || len(stop) != 1 || stop[0] != "c" {
-		t.Fatalf("stop = %#v, want [c]", payload["stop"])
+	if !ok || len(stop) != 2 || stop[0] != "a" || stop[1] != "b" {
+		t.Fatalf("stop = %#v, want [a b]", payload["stop"])
 	}
 }
 
 func TestApplyParamOverridesKeepsLargeNumbers(t *testing.T) {
-	body := []byte(`{"seed":1}`)
+	// 请求缺失该字段时，后台大整数默认值必须原样补入，不被 float64 改写精度。
+	body := []byte(`{"model":"m"}`)
 	merged := applyParamOverrides(`{"seed":12345678901234567890}`, body)
 
 	if got := string(merged); !json.Valid(merged) || !strings.Contains(got, "12345678901234567890") {
