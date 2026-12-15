@@ -765,6 +765,7 @@ func (g *Gateway) fetchUpstreamModels(ctx context.Context) proxyResult {
 func (g *Gateway) executeUpstreamJSONRequest(ctx context.Context, cfg models.SystemConfig, key, method, endpointPath string, body []byte, accept, operation, affinityID string) (proxyResult, bool) {
 	cfg = models.NormalizeSystemConfig(cfg)
 	model := extractModelFromBody(body)
+	reasoningEffort := extractReasoningEffort(body)
 	var lastNetworkErr string
 	attemptBudget := sameKeyTransportRetryBudget(cfg) + 1
 	for attempt := 0; attempt < attemptBudget; attempt++ {
@@ -774,7 +775,8 @@ func (g *Gateway) executeUpstreamJSONRequest(ctx context.Context, cfg models.Sys
 			if cancel != nil {
 				cancel()
 			}
-			g.healthScorer.record(key, model, false, 0, time.Since(attemptStart).Milliseconds())
+			elapsedMs := time.Since(attemptStart).Milliseconds()
+			g.healthScorer.record(key, model, false, 0, elapsedMs)
 			policy := classifyUpstreamTransportError(err)
 			if policy == upstreamFailurePolicyNetworkTransient {
 				lastNetworkErr = err.Error()
@@ -784,7 +786,7 @@ func (g *Gateway) executeUpstreamJSONRequest(ctx context.Context, cfg models.Sys
 					stage = "first_byte_timeout"
 					message = "上游首包超时，正在重试当前 NVIDIA 官方 Key"
 				}
-				recordUpstreamRuntimeEventFull(operation, stage, key, false, 0, message, "", model)
+				recordUpstreamRuntimeEventMeta(operation, stage, key, false, 0, message, "", model, reasoningEffort, elapsedMs, 0)
 				if attempt+1 < attemptBudget {
 					if !sleepWithContext(ctx, transportRetryBackoff(cfg)) {
 						break
@@ -794,22 +796,25 @@ func (g *Gateway) executeUpstreamJSONRequest(ctx context.Context, cfg models.Sys
 				g.clearConversationKeyBinding(affinityID, key)
 				return proxyResult{}, true
 			}
-			recordUpstreamRuntimeEventFull(operation, "upstream_error", key, false, 0, err.Error(), "", model)
+			recordUpstreamRuntimeEventMeta(operation, "upstream_error", key, false, 0, err.Error(), "", model, reasoningEffort, elapsedMs, 0)
 			return proxyResult{StatusCode: http.StatusBadGateway, ContentType: "application/json", Body: mustJSON(openAIError("upstream_request_error", err.Error(), "api_error"))}, false
 		}
+		// 收到上游响应头即视为首包到达；非流式请求的总耗时在读完响应体后计算。
+		firstByteMs := time.Since(attemptStart).Milliseconds()
 		respBody, _ := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 		if cancel != nil {
 			cancel()
 		}
+		durationMs := time.Since(attemptStart).Milliseconds()
 		contentType := resp.Header.Get("Content-Type")
 		if contentType == "" {
 			contentType = "application/json"
 		}
 		if resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusBadRequest && strings.Trim(strings.TrimSpace(endpointPath), "/") == "chat/completions" && isOpenAIChatCompletionEmpty(respBody) {
 			lastNetworkErr = errUpstreamEmptyResponse.Error()
-			g.healthScorer.record(key, model, false, resp.StatusCode, time.Since(attemptStart).Milliseconds())
-			recordUpstreamRuntimeEventFull(operation, "upstream_failed", key, false, resp.StatusCode, "upstream returned empty response; retrying", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model)
+			g.healthScorer.record(key, model, false, resp.StatusCode, durationMs)
+			recordUpstreamRuntimeEventMeta(operation, "upstream_failed", key, false, resp.StatusCode, "upstream returned empty response; retrying", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model, reasoningEffort, durationMs, firstByteMs)
 			if attempt+1 < attemptBudget {
 				if !sleepWithContext(ctx, transportRetryBackoff(cfg)) {
 					break
@@ -825,28 +830,28 @@ func (g *Gateway) executeUpstreamJSONRequest(ctx context.Context, cfg models.Sys
 			rtMs := time.Since(attemptStart).Milliseconds()
 			g.modelBreaker.recordFailure(model, false) // 429 计入模型级熔断统计
 			g.healthScorer.record(key, model, false, resp.StatusCode, rtMs)
-			recordUpstreamRuntimeEventFull(operation, "rate_limited", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 被限流，已进入冷却", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model)
+			recordUpstreamRuntimeEventMeta(operation, "rate_limited", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 被限流，已进入冷却", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model, reasoningEffort, durationMs, firstByteMs)
 			g.markCooling(ctx, key, resp.Header.Get("Retry-After"))
 			g.markModelCooling(ctx, key, model, resp.Header.Get("Retry-After"))
 			updateAPIKeyStatusByPlaintext(key, APIKeyStatusCooling)
 			g.clearConversationKeyBinding(affinityID, key)
 			return proxyResult{}, true
 		case upstreamFailurePolicyKeyAuthRejected:
-			g.healthScorer.record(key, model, false, resp.StatusCode, time.Since(attemptStart).Milliseconds())
-			recordUpstreamRuntimeEventFull(operation, "auth_rejected", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 鉴权失败，已标记为不可用", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model)
+			g.healthScorer.record(key, model, false, resp.StatusCode, durationMs)
+			recordUpstreamRuntimeEventMeta(operation, "auth_rejected", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 鉴权失败，已标记为不可用", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model, reasoningEffort, durationMs, firstByteMs)
 			_ = g.scheduler.MarkDead(ctx, key)
 			g.healthScorer.reset(key)
 			updateAPIKeyStatusByPlaintext(key, APIKeyStatusDead)
 			g.clearConversationKeyBinding(affinityID, key)
 			return proxyResult{}, true
 		case upstreamFailurePolicyNetworkTransient:
-			g.healthScorer.record(key, model, false, resp.StatusCode, time.Since(attemptStart).Milliseconds())
+			g.healthScorer.record(key, model, false, resp.StatusCode, durationMs)
 			if resp.StatusCode >= 500 {
 				g.modelBreaker.recordFailure(model, true) // 5xx 计入模型级熔断统计
 			}
 			parsedErr := parseUpstreamError(respBody, "upstream request failed")
 			lastNetworkErr = parsedErr
-			recordUpstreamRuntimeEventFull(operation, "upstream_failed", key, false, resp.StatusCode, parsedErr, buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model)
+			recordUpstreamRuntimeEventMeta(operation, "upstream_failed", key, false, resp.StatusCode, parsedErr, buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model, reasoningEffort, durationMs, firstByteMs)
 			if attempt+1 < attemptBudget {
 				if !sleepWithContext(ctx, transportRetryBackoff(cfg)) {
 					break
@@ -857,12 +862,12 @@ func (g *Gateway) executeUpstreamJSONRequest(ctx context.Context, cfg models.Sys
 			return proxyResult{}, true
 		default:
 			if resp.StatusCode >= http.StatusBadRequest {
-				g.healthScorer.record(key, model, false, resp.StatusCode, time.Since(attemptStart).Milliseconds())
-				recordUpstreamRuntimeEventFull(operation, "upstream_failed", key, false, resp.StatusCode, parseUpstreamError(respBody, "upstream request failed"), buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model)
+				g.healthScorer.record(key, model, false, resp.StatusCode, durationMs)
+				recordUpstreamRuntimeEventMeta(operation, "upstream_failed", key, false, resp.StatusCode, parseUpstreamError(respBody, "upstream request failed"), buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), respBody), model, reasoningEffort, durationMs, firstByteMs)
 				return proxyResult{StatusCode: resp.StatusCode, ContentType: contentType, Body: respBody}, false
 			}
-			g.healthScorer.record(key, model, true, resp.StatusCode, time.Since(attemptStart).Milliseconds())
-			recordUpstreamRuntimeEventFull(operation, "upstream_ok", key, true, resp.StatusCode, "上游响应成功", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), nil), model)
+			g.healthScorer.record(key, model, true, resp.StatusCode, durationMs)
+			recordUpstreamRuntimeEventMeta(operation, "upstream_ok", key, true, resp.StatusCode, "上游响应成功", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), nil), model, reasoningEffort, durationMs, firstByteMs)
 			return proxyResult{StatusCode: resp.StatusCode, ContentType: contentType, Body: respBody}, false
 		}
 	}

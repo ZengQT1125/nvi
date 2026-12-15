@@ -1,7 +1,8 @@
-﻿package gateway
+package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -37,6 +38,11 @@ type upstreamRuntimeEvent struct {
 	HTTPStatus      int       `json:"httpStatus,omitempty"`
 	Detail          string    `json:"detail,omitempty"`
 	RawDetail       string    `json:"rawDetail,omitempty"`
+	// ReasoningEffort 是最终发往上游请求体里的 reasoning_effort（参数覆盖合并后的结果）。
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	// DurationMs 是该次上游尝试的总耗时；FirstByteMs 是收到上游首包/首个 chunk 的耗时。
+	DurationMs  int64 `json:"durationMs,omitempty"`
+	FirstByteMs int64 `json:"firstByteMs,omitempty"`
 }
 
 type upstreamRuntimeSnapshot struct {
@@ -68,6 +74,11 @@ func recordUpstreamRuntimeEventWithRaw(operation, stage, plaintextKey string, su
 }
 
 func recordUpstreamRuntimeEventFull(operation, stage, plaintextKey string, success bool, httpStatus int, detail, rawDetail, model string) {
+	recordUpstreamRuntimeEventMeta(operation, stage, plaintextKey, success, httpStatus, detail, rawDetail, model, "", 0, 0)
+}
+
+// recordUpstreamRuntimeEventMeta 在 Full 的基础上带上最终思考等级与耗时信息。
+func recordUpstreamRuntimeEventMeta(operation, stage, plaintextKey string, success bool, httpStatus int, detail, rawDetail, model, reasoningEffort string, durationMs, firstByteMs int64) {
 	if strings.TrimSpace(operation) == "" {
 		operation = "unknown"
 	}
@@ -91,8 +102,32 @@ func recordUpstreamRuntimeEventFull(operation, stage, plaintextKey string, succe
 		HTTPStatus:      httpStatus,
 		Detail:          trimmedDetail,
 		RawDetail:       trimmedRawDetail,
+		ReasoningEffort: strings.TrimSpace(reasoningEffort),
+		DurationMs:      durationMs,
+		FirstByteMs:     firstByteMs,
 	}
 	systemUpstreamRuntimeStore.record(event)
+}
+
+// extractReasoningEffort 从最终发往上游的请求体里读取 reasoning_effort，
+// 用于健康检查页面请求日志展示「最终请求上游的思考等级」。
+func extractReasoningEffort(body []byte) string {
+	if len(body) == 0 {
+		return ""
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return ""
+	}
+	if value, ok := payload["reasoning_effort"].(string); ok {
+		return strings.TrimSpace(value)
+	}
+	if reasoning, ok := payload["reasoning"].(map[string]any); ok {
+		if effort, ok := reasoning["effort"].(string); ok {
+			return strings.TrimSpace(effort)
+		}
+	}
+	return ""
 }
 
 func upstreamOperationLabel(operation string) string {

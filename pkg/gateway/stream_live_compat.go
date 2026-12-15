@@ -224,6 +224,7 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 	// 后台配置的参数覆盖只作用于最终上游请求体（包括流式请求），不影响网关自身的路由/缓存判断。
 	body = applyParamOverrides(cfg.ParamOverrides, body)
 	model := extractModelFromBody(body)
+	reasoningEffort := extractReasoningEffort(body)
 	attemptBudget := sameKeyTransportRetryBudget(cfg) + 1
 	var lastErr error
 	for attempt := 0; attempt < attemptBudget; attempt++ {
@@ -233,7 +234,8 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 			if cancel != nil {
 				cancel()
 			}
-			g.healthScorer.record(key, model, false, 0, time.Since(attemptStart).Milliseconds())
+			elapsedMs := time.Since(attemptStart).Milliseconds()
+			g.healthScorer.record(key, model, false, 0, elapsedMs)
 			lastErr = err
 			if classifyUpstreamTransportError(err) == upstreamFailurePolicyNetworkTransient {
 				stage := "upstream_error"
@@ -242,7 +244,7 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 					stage = "first_chunk_timeout"
 					message = "流式首个 chunk 超时，正在重试当前 NVIDIA 官方 Key"
 				}
-				recordUpstreamRuntimeEventFull(operation, stage, key, false, 0, message, "", model)
+				recordUpstreamRuntimeEventMeta(operation, stage, key, false, 0, message, "", model, reasoningEffort, elapsedMs, 0)
 				if attempt+1 < attemptBudget {
 					if !sleepWithContext(ctx, transportRetryBackoff(cfg)) {
 						break
@@ -252,9 +254,11 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 				g.clearConversationKeyBinding(affinityID, key)
 				return nil, nil, nil, true, err
 			}
-			recordUpstreamRuntimeEventFull(operation, "upstream_error", key, false, 0, err.Error(), "", model)
+			recordUpstreamRuntimeEventMeta(operation, "upstream_error", key, false, 0, err.Error(), "", model, reasoningEffort, elapsedMs, 0)
 			return nil, nil, nil, false, err
 		}
+		// openUpstreamStreamWithPrefetch 返回时已拿到首个有意义的 chunk，耗时即首字延迟。
+		firstByteMs := time.Since(attemptStart).Milliseconds()
 		contentType := resp.Header.Get("Content-Type")
 		if contentType == "" {
 			contentType = "application/json"
@@ -270,7 +274,7 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 			rtMs := time.Since(attemptStart).Milliseconds()
 			g.modelBreaker.recordFailure(model, false) // 429 计入模型级熔断统计
 			g.healthScorer.record(key, model, false, resp.StatusCode, rtMs)
-			recordUpstreamRuntimeEventFull(operation, "rate_limited", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 被限流，已进入冷却", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model)
+			recordUpstreamRuntimeEventMeta(operation, "rate_limited", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 被限流，已进入冷却", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model, reasoningEffort, rtMs, firstByteMs)
 			g.markCooling(ctx, key, resp.Header.Get("Retry-After"))
 			g.markModelCooling(ctx, key, model, resp.Header.Get("Retry-After"))
 			updateAPIKeyStatusByPlaintext(key, APIKeyStatusCooling)
@@ -282,8 +286,9 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 			if cancel != nil {
 				cancel()
 			}
-			g.healthScorer.record(key, model, false, resp.StatusCode, time.Since(attemptStart).Milliseconds())
-			recordUpstreamRuntimeEventFull(operation, "auth_rejected", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 鉴权失败，已标记为不可用", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model)
+			elapsedMs := time.Since(attemptStart).Milliseconds()
+			g.healthScorer.record(key, model, false, resp.StatusCode, elapsedMs)
+			recordUpstreamRuntimeEventMeta(operation, "auth_rejected", key, false, resp.StatusCode, "上游 NVIDIA 官方 Key 鉴权失败，已标记为不可用", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model, reasoningEffort, elapsedMs, firstByteMs)
 			_ = g.scheduler.MarkDead(ctx, key)
 			g.healthScorer.reset(key)
 			updateAPIKeyStatusByPlaintext(key, APIKeyStatusDead)
@@ -295,13 +300,14 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 			if cancel != nil {
 				cancel()
 			}
-			g.healthScorer.record(key, model, false, resp.StatusCode, time.Since(attemptStart).Milliseconds())
+			elapsedMs := time.Since(attemptStart).Milliseconds()
+			g.healthScorer.record(key, model, false, resp.StatusCode, elapsedMs)
 			if resp.StatusCode >= 500 {
 				g.modelBreaker.recordFailure(model, true) // 5xx 计入模型级熔断统计
 			}
 			parsedErr := parseUpstreamError(bodyBytes, "upstream stream request failed")
 			lastErr = errors.New(parsedErr)
-			recordUpstreamRuntimeEventFull(operation, "upstream_failed", key, false, resp.StatusCode, parsedErr, buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model)
+			recordUpstreamRuntimeEventMeta(operation, "upstream_failed", key, false, resp.StatusCode, parsedErr, buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model, reasoningEffort, elapsedMs, firstByteMs)
 			if attempt+1 < attemptBudget {
 				if !sleepWithContext(ctx, transportRetryBackoff(cfg)) {
 					break
@@ -317,13 +323,14 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 				if cancel != nil {
 					cancel()
 				}
-				g.healthScorer.record(key, model, false, resp.StatusCode, time.Since(attemptStart).Milliseconds())
+				elapsedMs := time.Since(attemptStart).Milliseconds()
+				g.healthScorer.record(key, model, false, resp.StatusCode, elapsedMs)
 				parsedErr := parseUpstreamError(bodyBytes, "upstream stream request failed")
-				recordUpstreamRuntimeEventFull(operation, "upstream_failed", key, false, resp.StatusCode, parsedErr, buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model)
+				recordUpstreamRuntimeEventMeta(operation, "upstream_failed", key, false, resp.StatusCode, parsedErr, buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), bodyBytes), model, reasoningEffort, elapsedMs, firstByteMs)
 				return nil, nil, nil, false, errors.New(parsedErr)
 			}
-			g.healthScorer.record(key, model, true, resp.StatusCode, time.Since(attemptStart).Milliseconds())
-			recordUpstreamRuntimeEventFull(operation, "upstream_ok", key, true, resp.StatusCode, "已成功建立到 NVIDIA 官方接口的流式连接", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), nil), model)
+			g.healthScorer.record(key, model, true, resp.StatusCode, firstByteMs)
+			recordUpstreamRuntimeEventMeta(operation, "upstream_ok", key, true, resp.StatusCode, "已成功建立到 NVIDIA 官方接口的流式连接", buildUpstreamHTTPRawDetail(resp.StatusCode, contentType, resp.Header.Get("Retry-After"), nil), model, reasoningEffort, firstByteMs, firstByteMs)
 			return resp, reader, cancel, false, nil
 		}
 	}
