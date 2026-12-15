@@ -208,9 +208,9 @@ export default function SystemConfigPage() {
                 disabled={loading}
               />
               <span className="block text-xs text-slate-400">
-                转发上游前作为默认值合并进请求体：请求没带的字段自动补上，请求已带的字段以请求为准，嵌套对象递归合并。留空或 <code>{"{}"}</code> 表示不覆盖。填
+                转发上游前合并进请求体：已有字段覆盖，没有的字段新增，嵌套对象递归合并。留空或 <code>{"{}"}</code> 表示不覆盖。填
                 <code className="mx-1">{"{\"reasoning_effort\":\"high\"}"}</code>
-                后，客户端不带该参数时自动补 high，客户端自己传了则以客户端为准。仅作用于对话类请求（Chat / Messages / Responses，含流式），Embeddings 与健康探测不受影响。
+                后，客户端就不必每次自己带该参数了。仅作用于对话类请求（Chat / Messages / Responses，含流式），Embeddings 与健康探测不受影响。
               </span>
             </label>
             <div className="grid gap-4 md:grid-cols-2">

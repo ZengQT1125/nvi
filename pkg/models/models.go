@@ -77,10 +77,9 @@ type SystemConfig struct {
 	SilentFallbackOnExhaustion bool `json:"silent_fallback_on_exhaustion"`
 	// BypassProxyModels 里的模型不走上游代理（UpstreamBaseURL），直接连官方地址。
 	BypassProxyModels []string `json:"bypass_proxy_models,omitempty"`
-// ParamOverrides 是管理员配置的参数覆盖 JSON 对象字符串。
-// 转发上游前会作为默认值合并进最终请求体：请求没有的字段补上后台值，
-// 请求已有的字段以请求为准（嵌套对象递归合并，请求缺失的子字段用后台值补齐）。
-// 留空表示不覆盖；非法 JSON 在写入时会被 admin 接口拒绝。
+	// ParamOverrides 是管理员配置的参数覆盖 JSON 对象字符串。
+	// 转发上游前会合并进最终请求体：已有字段覆盖、没有的字段新增（嵌套对象递归合并）。
+	// 留空表示不覆盖；非法 JSON 在写入时会被 admin 接口拒绝。
 	ParamOverrides string `json:"param_overrides,omitempty"`
 }
 
@@ -189,6 +188,7 @@ func normalizeBypassModels(values []string) []string {
 	}
 	return result
 }
+
 
 
 

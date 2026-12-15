@@ -10,14 +10,13 @@ import (
 )
 
 // 参数覆盖：后台「系统设置 → 参数覆盖」里维护的一段 JSON 对象。
-// 网关在把请求转发给上游之前，会把它作为默认值合并进最终的上游请求体：
-//   - 上游请求体没有该字段 → 新增该字段（后台值生效）；
-//   - 上游请求体已有该字段 → 以请求传入的值为准，后台值不覆盖；
-//   - 两边都是 JSON 对象时递归合并：请求已有的子字段保持请求值，
-//     请求缺失的子字段用后台值补齐。
+// 网关在把请求转发给上游之前，会把它合并进最终的上游请求体：
+//   - 上游请求体已有该字段 → 用覆盖值替换；
+//   - 上游请求体没有该字段 → 新增该字段；
+//   - 两边都是 JSON 对象时递归合并，数组/标量整体替换。
 //
-// 典型用法：在后台填 {"reasoning_effort":"high"}，客户端不带该参数时自动补上
-// high；客户端自己传了 {"reasoning_effort":"xhigh"} 则以 xhigh 为准。
+// 典型用法：在后台填 {"reasoning_effort":"high"}，客户端就不必每次自己带上
+// reasoning_effort 参数了；客户端即使传了别的值，也会被后台配置覆盖。
 
 // ParseParamOverrides 解析后台配置的参数覆盖 JSON。
 // 空字符串 / null 视为「未配置」，返回 (nil, nil)；
@@ -54,7 +53,7 @@ func ParseParamOverrides(raw string) (map[string]any, error) {
 	return overrides, nil
 }
 
-// applyParamOverrides 把参数覆盖作为默认值合并进上游请求体。
+// applyParamOverrides 把参数覆盖合并进上游请求体。
 // 配置为空或非法、请求体不是 JSON 对象时原样返回，保证不影响正常转发。
 func applyParamOverrides(rawOverrides string, body []byte) []byte {
 	overrides, err := ParseParamOverrides(rawOverrides)
@@ -78,9 +77,7 @@ func applyParamOverrides(rawOverrides string, body []byte) []byte {
 	return merged
 }
 
-// mergeJSONObjects 把 src 作为默认值递归合并进 dst：
-// dst 缺失的 key 用 src 补齐；两边都是对象时继续下钻；
-// dst 已有的其他值（标量/数组）保持 dst 不变，即请求传入的值优先。
+// mergeJSONObjects 把 src 递归合并进 dst：同名对象继续下钻，其余值直接覆盖。
 func mergeJSONObjects(dst, src map[string]any) {
 	for key, srcValue := range src {
 		dstValue, exists := dst[key]
@@ -94,5 +91,6 @@ func mergeJSONObjects(dst, src map[string]any) {
 			mergeJSONObjects(dstObject, srcObject)
 			continue
 		}
+		dst[key] = srcValue
 	}
 }
