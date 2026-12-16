@@ -151,6 +151,18 @@ export default function DebugGatewayPage() {
     }
   }, [upstreamModelIds, selectedModel, testMode]);
 
+  const selectAndCopyModel = async (modelId: string) => {
+    setSelectedModel(modelId);
+    applyRecommendedTemplate(testMode, modelId);
+    const copied = await copyToClipboard(modelId);
+    if (copied) {
+      setMessage(`已复制模型 ID：${modelId}`);
+      setError(null);
+    } else {
+      setError(`复制模型 ID 失败，请手动复制：${modelId}`);
+    }
+  };
+
   const copyCurlPreview = async () => {
     const copied = await copyToClipboard(curlPreview);
     if (copied) {
@@ -365,7 +377,7 @@ export default function DebugGatewayPage() {
           <div>
             <CardTitle>官方模型清单</CardTitle>
             <CardDescription>
-              自动同步上游官方模型（600 秒），每 10 分钟刷新一次；点击任意模型即可选中并套用当前测试类型的模板。
+              自动同步上游官方模型（600 秒），每 10 分钟刷新一次；点击任意模型会复制模型 ID，同时选中并套用当前测试类型的模板。
               {upstreamModels?.generatedAt ? ` 最近同步：${new Date(upstreamModels.generatedAt).toLocaleString()}` : ""}
             </CardDescription>
           </div>
@@ -398,7 +410,7 @@ export default function DebugGatewayPage() {
                   <button
                     key={modelId}
                     type="button"
-                    onClick={() => { setSelectedModel(modelId); applyRecommendedTemplate(testMode, modelId); }}
+                    onClick={() => { void selectAndCopyModel(modelId); }}
                     className={`w-full rounded-xl border px-4 py-2.5 text-left font-mono text-sm transition-all ${
                       active
                         ? "border-sky-300 bg-sky-50 text-slate-900 shadow-sm"
