@@ -111,6 +111,13 @@ func (g *Gateway) executeTranslatedCompatStream(
 	masterKey *models.MasterKey,
 	affinityID string,
 ) {
+	startedAt := time.Now()
+	recorded := false
+	defer func() {
+		if !recorded {
+			recordUsageStats(false, usageTotals{}, time.Since(startedAt).Milliseconds())
+		}
+	}()
 	cfg := loadSystemConfig()
 	diagnostics := newUpstreamAttemptDiagnostics(protocol + ".stream")
 	// 使用更大的重试预算：空回复和网络错误都会消耗重试次数
@@ -175,11 +182,13 @@ func (g *Gateway) executeTranslatedCompatStream(
 		applyResponseHeaders(w.Header(), diagnostics.headers())
 		translator := newLiveStreamTranslator(protocol, w, requestedModel, resp)
 		flusher, _ := w.(http.Flusher)
+		usageAcc := &usageAccumulator{}
 		streamOpts := streamRelayOptions{
 			IdleTimeout:  time.Duration(cfg.StreamIdleTimeoutSec) * time.Second,
 			KeepAliveSec: cfg.StreamKeepAliveSec,
 			Writer:       w,
 			Flusher:      flusher,
+			Usage:        usageAcc,
 		}
 		streamErr := relayOpenAIStream(ctx, reader, translator, streamOpts)
 		_ = resp.Body.Close()
@@ -199,12 +208,16 @@ func (g *Gateway) executeTranslatedCompatStream(
 			// 流中途断开（idle timeout / 上游 reset 等）：
 			// translator.Finish() 已经在 relay 内部调用过；这里只补 diagnostics。
 			diagnostics.finalize("upstream_interrupted", streamErr.Error())
+			recorded = true
+			recordUsageStats(false, usageAcc.totals(estTokens), time.Since(startedAt).Milliseconds())
 			return
 		}
 		if err := g.usageTracker.Record(ctx, masterKey, estTokens); err == nil {
 			incrementQuota(masterKey, estTokens)
 		}
 		diagnostics.finalize("success", "")
+		recorded = true
+		recordUsageStats(true, usageAcc.totals(estTokens), time.Since(startedAt).Milliseconds())
 		return
 	}
 	// 所有重试耗尽：根据 SilentFallbackOnExhaustion 决定走假流还是真错。
@@ -356,6 +369,8 @@ type streamRelayOptions struct {
 	KeepAliveSec int
 	Writer       io.Writer
 	Flusher      http.Flusher
+	// Usage 可选：收集流式 chunk 中的 usage 与内容，用于用量统计。
+	Usage *usageAccumulator
 }
 
 func relayOpenAIStream(ctx context.Context, body io.Reader, translator liveStreamTranslator, opts streamRelayOptions) error {
@@ -376,6 +391,9 @@ func relayOpenAIStream(ctx context.Context, body io.Reader, translator liveStrea
 		var chunk openAIStreamChunk
 		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
 			return err
+		}
+		if opts.Usage != nil {
+			opts.Usage.consumeChunk(chunk)
 		}
 		return translator.Consume(chunk)
 	}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
 
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +36,18 @@ type MasterKeyResponse = {
 
 type SystemConfig = {
   gatewayBaseURL: string;
+};
+
+type UpstreamModelsResponse = {
+  generatedAt: string;
+  probeKeyName: string;
+  models: Array<{
+    id: string;
+    supportsChatCandidate: boolean;
+    supportsEmbeddingsCandidate: boolean;
+  }>;
+  cached?: boolean;
+  warning?: string;
 };
 
 type DebugResult = {
@@ -99,6 +111,18 @@ function parseUpstreamDebugInfo(result: DebugResult | null): UpstreamDebugInfo |
 export default function DebugGatewayPage() {
   const { data: masterKeysData, error: masterKeysError } = useSWR<MasterKeyResponse>("/api/master-keys", fetcher);
   const { data: systemConfig } = useSWR<SystemConfig>("/api/system/config", fetcher);
+  const {
+    data: upstreamModels,
+    error: upstreamModelsError,
+    isLoading: upstreamModelsLoading,
+    mutate: mutateUpstreamModels,
+  } = useSWR<UpstreamModelsResponse>("/api/upstream/models", fetcher, { refreshInterval: 600000 });
+  const upstreamModelIds = useMemo(
+    () => Array.from(new Set((upstreamModels?.models ?? []).map((item) => item.id).filter(Boolean))),
+    [upstreamModels],
+  );
+  const [models, setModels] = useState<string[]>([]);
+  const modelOptions = useMemo(() => Array.from(new Set([...upstreamModelIds, ...models])), [upstreamModelIds, models]);
 
   const masterKeys = masterKeysData?.keys ?? [];
   const gatewayBaseURL = systemConfig?.gatewayBaseURL || "http://127.0.0.1:18080";
@@ -114,12 +138,18 @@ export default function DebugGatewayPage() {
   const [loadingToken, setLoadingToken] = useState(false);
   const [sending, setSending] = useState(false);
   const [loadingModels, setLoadingModels] = useState(false);
-  const [models, setModels] = useState<string[]>([]);
   const [selectedModel, setSelectedModel] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DebugResult | null>(null);
   const [batchResults, setBatchResults] = useState<BatchItem[]>([]);
+
+  useEffect(() => {
+    if (!selectedModel && upstreamModelIds.length > 0) {
+      setSelectedModel(upstreamModelIds[0]);
+      applyRecommendedTemplate(testMode, upstreamModelIds[0]);
+    }
+  }, [upstreamModelIds, selectedModel, testMode]);
 
   const copyCurlPreview = async () => {
     const copied = await copyToClipboard(curlPreview);
@@ -330,6 +360,60 @@ export default function DebugGatewayPage() {
         </div>
       )}
 
+      <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
+        <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+          <div>
+            <CardTitle>官方模型清单</CardTitle>
+            <CardDescription>
+              自动同步上游官方模型（600 秒），每 10 分钟刷新一次；点击任意模型即可选中并套用当前测试类型的模板。
+              {upstreamModels?.generatedAt ? ` 最近同步：${new Date(upstreamModels.generatedAt).toLocaleString()}` : ""}
+            </CardDescription>
+          </div>
+          <div className="flex items-center gap-3">
+            <Button variant="outline" onClick={() => mutateUpstreamModels()} disabled={upstreamModelsLoading}>
+              {upstreamModelsLoading ? "刷新中..." : "刷新模型"}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {upstreamModelsError ? (
+            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700">
+              读取官方模型清单失败：{upstreamModelsError instanceof Error ? upstreamModelsError.message : String(upstreamModelsError)}
+            </div>
+          ) : null}
+          {upstreamModels?.cached && upstreamModels.warning ? (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-800">
+              实时拉取上游模型失败，当前展示缓存目录（原因：{upstreamModels.warning}）。
+            </div>
+          ) : null}
+          {upstreamModelIds.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
+              {upstreamModelsLoading ? "正在同步上游官方模型..." : "暂无模型，点击“刷新模型”重试"}
+            </div>
+          ) : (
+            <div className="max-h-[24rem] space-y-2 overflow-y-auto pr-1">
+              {upstreamModelIds.map((modelId) => {
+                const active = selectedModel === modelId;
+                return (
+                  <button
+                    key={modelId}
+                    type="button"
+                    onClick={() => { setSelectedModel(modelId); applyRecommendedTemplate(testMode, modelId); }}
+                    className={`w-full rounded-xl border px-4 py-2.5 text-left font-mono text-sm transition-all ${
+                      active
+                        ? "border-sky-300 bg-sky-50 text-slate-900 shadow-sm"
+                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-sky-200 hover:bg-white"
+                    }`}
+                  >
+                    {modelId}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <section className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
         <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
           <CardHeader>
@@ -363,7 +447,7 @@ export default function DebugGatewayPage() {
                 <span className="text-sm text-slate-500">模型列表</span>
                 <Select value={selectedModel} onChange={(e) => { setSelectedModel(e.target.value); applyRecommendedTemplate(testMode, e.target.value); }}>
                   <option value="">请先获取模型列表</option>
-                  {models.map((model, index) => (
+                  {modelOptions.map((model, index) => (
                     <option key={`${model}-${index}`} value={model}>{model}</option>
                   ))}
                 </Select>

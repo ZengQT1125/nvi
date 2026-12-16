@@ -15,14 +15,14 @@ export default function Home() {
               统一接入、统一调度、统一管理
             </h1>
             <p className="mt-6 max-w-2xl text-base leading-8 text-slate-500 md:text-lg">
-              这个后台用来管理上游 NVIDIA key、下游访问令牌、协议出口、健康检查和接口调试。日常使用时，先进入后台看状态，再按需要去各个页面操作就可以了。
+              这个后台用来管理上游 NVIDIA key、下游访问令牌、协议出口、用量统计、调用日志和接口调试。日常使用时，先进入后台看状态，再按需要去各个页面操作就可以了。
             </p>
             <div className="mt-8 flex flex-wrap gap-4">
               <Link href="/admin" className="inline-flex items-center rounded-2xl bg-slate-900 px-6 py-3 text-sm font-medium text-white shadow-sm transition hover:bg-slate-800">
                 打开后台
               </Link>
-              <Link href="/admin/health" className="inline-flex items-center rounded-2xl border border-slate-200 bg-white px-6 py-3 text-sm font-medium text-slate-700 shadow-sm transition hover:border-sky-200 hover:text-slate-900">
-                查看健康检查
+              <Link href="/admin/usage" className="inline-flex items-center rounded-2xl border border-slate-200 bg-white px-6 py-3 text-sm font-medium text-slate-700 shadow-sm transition hover:border-sky-200 hover:text-slate-900">
+                查看用量统计
               </Link>
             </div>
           </div>
@@ -39,9 +39,9 @@ export default function Home() {
               <p className="mt-3 text-sm leading-7 text-slate-500">可以创建、复制、轮换和停用访问令牌，方便分配给不同系统。</p>
             </div>
             <div className="rounded-[28px] border border-slate-200/70 bg-white/90 p-6 shadow-sm">
-              <div className="text-xs uppercase tracking-[0.22em] text-slate-400">系统检查</div>
-              <div className="mt-3 text-xl font-semibold text-slate-900">真实探测官方接口</div>
-              <p className="mt-3 text-sm leading-7 text-slate-500">直接访问 NVIDIA 官方 API，检查模型、对话和 Embeddings 是否正常。</p>
+              <div className="text-xs uppercase tracking-[0.22em] text-slate-400">用量统计</div>
+              <div className="mt-3 text-xl font-semibold text-slate-900">请求与 token 一目了然</div>
+              <p className="mt-3 text-sm leading-7 text-slate-500">统计请求量、token 消耗、缓存命中率与延迟趋势，并查看上游调用日志。</p>
             </div>
             <div className="rounded-[28px] border border-slate-200/70 bg-white/90 p-6 shadow-sm">
               <div className="text-xs uppercase tracking-[0.22em] text-slate-400">接口调试</div>

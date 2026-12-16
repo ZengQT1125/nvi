@@ -10,9 +10,10 @@ const navItems = [
   ["\u603b\u89c8", "/admin"],
   ["API \u5bc6\u94a5", "/admin/keys"],
   ["\u81ea\u5b9a\u4e49 API Key", "/admin/master-keys"],
-  ["\u7cfb\u7edf\u8bbe\u7f6e", "/admin/system"],
-  ["\u5065\u5eb7\u68c0\u67e5", "/admin/health"],
-  ["\u63a5\u53e3\u8c03\u8bd5", "/admin/debug"],
+  ["系统设置", "/admin/system"],
+  ["用量统计", "/admin/usage"],
+  ["调用日志", "/admin/logs"],
+  ["接口调试", "/admin/debug"],
 ] as const;
 
 function isActivePath(pathname: string, href: string) {
@@ -90,7 +91,7 @@ export default function AdminShell({
           <div className="rounded-2xl border border-slate-200/70 bg-white/80 p-4 text-xs text-slate-500 shadow-sm">
             <div className="font-medium uppercase tracking-[0.22em] text-slate-400">版本</div>
             <div className="mt-2 text-sm text-slate-800">{version || "v4.3.0"}</div>
-            <div className="mt-2 leading-6">统一管理上游 key、网关 API Key、协议出口和健康检查。出站流量统一走系统默认出口。</div>
+            <div className="mt-2 leading-6">统一管理上游 key、网关 API Key、协议出口和调用日志。出站流量统一走系统默认出口。</div>
           </div>
         </aside>
 
@@ -100,7 +101,7 @@ export default function AdminShell({
               <div>
                 <div className="text-xs uppercase tracking-[0.28em] text-slate-400">运行概览</div>
                 <h2 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 md:text-4xl">网关管理</h2>
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-500">在这里查看网关状态、管理上游 key、配置协议出口，并做接口调试与健康检查。</p>
+                <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-500">在这里查看网关状态、管理上游 key、配置协议出口，并查看用量统计、调用日志与接口调试。</p>
               </div>
               <div className="mt-6 flex items-center gap-3 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700 shadow-sm md:mt-0">
                 <span className="relative flex h-2.5 w-2.5">

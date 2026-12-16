@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"net/http"
+	"time"
 
 	"nvidia-api-gateway/pkg/models"
 
@@ -36,7 +37,11 @@ func (g *Gateway) HandleOpenAIEmbeddings(c *fiber.Ctx) error {
 		}
 		return c.Status(status).JSON(openAIError(errorCode, err.Error(), "rate_limit_error"))
 	}
+	startedAt := time.Now()
 	result := g.executeOpenAIJSONPath(context.Background(), translatedBody, "embeddings", estTokens, masterKey, affinityID)
+	upstreamStatus := result.Headers["X-Gateway-Upstream-Status"]
+	success := result.StatusCode >= 200 && result.StatusCode < 300 && (upstreamStatus == "" || upstreamStatus == "success")
+	recordUsageStats(success, parseEmbeddingsUsage(result.Body, estTokens), time.Since(startedAt).Milliseconds())
 	if result.ContentType != "" {
 		c.Set("Content-Type", result.ContentType)
 	}

@@ -160,7 +160,7 @@ export default function SystemConfigPage() {
           <div className="text-xs uppercase tracking-[0.24em] text-slate-400">系统设置</div>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">调整网关运行参数</h1>
           <p className="mt-3 text-sm leading-7 text-slate-500">
-            {"这里可以设置上游地址、重试次数、并发数、首包切换超时、健康探测超时、参数覆盖和协议开关。保存后会立即生效；业务请求和健康检查统一使用系统默认出口。"}
+            {"这里可以设置上游地址、重试次数、并发数、首包切换超时、模型目录探测超时、参数覆盖和协议开关。保存后会立即生效；业务请求和模型目录探测统一使用系统默认出口。"}
           </p>
         </div>
       </section>

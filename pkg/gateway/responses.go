@@ -218,6 +218,13 @@ func appendConversationHistory(history []map[string]any, assistant map[string]an
 }
 
 func (g *Gateway) executeResponsesStream(ctx context.Context, w http.ResponseWriter, translatedBody []byte, responseID, requestedModel string, requestMessages []map[string]any, estTokens int, masterKey *models.MasterKey, affinityID string) {
+	startedAt := time.Now()
+	recorded := false
+	defer func() {
+		if !recorded {
+			recordUsageStats(false, usageTotals{}, time.Since(startedAt).Milliseconds())
+		}
+	}()
 	cfg := loadSystemConfig()
 	diagnostics := newUpstreamAttemptDiagnostics("responses.stream")
 	lastErr := "upstream request failed"
@@ -262,11 +269,13 @@ func (g *Gateway) executeResponsesStream(ctx context.Context, w http.ResponseWri
 		applyResponseHeaders(w.Header(), diagnostics.headers())
 		translator := newResponsesStreamTranslator(w, responseID, requestedModel, requestMessages)
 		respFlusher, _ := w.(http.Flusher)
+		usageAcc := &usageAccumulator{}
 		streamErr := relayOpenAIStream(ctx, reader, translator, streamRelayOptions{
 			IdleTimeout:  time.Duration(cfg.StreamIdleTimeoutSec) * time.Second,
 			KeepAliveSec: cfg.StreamKeepAliveSec,
 			Writer:       w,
 			Flusher:      respFlusher,
+			Usage:        usageAcc,
 		})
 		_ = resp.Body.Close()
 		if cancel != nil {
@@ -281,11 +290,15 @@ func (g *Gateway) executeResponsesStream(ctx context.Context, w http.ResponseWri
 		}
 		if streamErr != nil {
 			_ = translator.Error(streamErr.Error())
+			recorded = true
+			recordUsageStats(false, usageAcc.totals(estTokens), time.Since(startedAt).Milliseconds())
 			return
 		}
 		if err := g.usageTracker.Record(ctx, masterKey, estTokens); err == nil {
 			incrementQuota(masterKey, estTokens)
 		}
+		recorded = true
+		recordUsageStats(true, usageAcc.totals(estTokens), time.Since(startedAt).Milliseconds())
 		return
 	}
 	writeResponsesStreamError(w, responseID, requestedModel, http.StatusBadGateway, lastErr)

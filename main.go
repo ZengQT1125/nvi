@@ -147,8 +147,7 @@ func serveBackend() {
 	admin.Put("/system/config", gateway.UpdateSystemConfig(sched))
 	admin.Get("/upstream/models", gateway.GetUpstreamModels())
 	admin.Get("/upstream/runtime", gateway.GetUpstreamRuntime(sched))
-	admin.Get("/health/report", gateway.GetHealthReport(sched))
-	admin.Post("/health/report/run", gateway.RunHealthReport(sched))
+	admin.Get("/usage/stats", gateway.GetUsageStats())
 
 	protected := app.Group("/", middleware.MasterAuthMiddleware())
 	protected.Get("/v1/models", gw.HandleOpenAIModels)

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import useSWR from "swr";
 
-import { HorizontalBarChart, MetricCard, SparkAreaChart, StatusBadge } from "@/components/dashboard/visuals";
+import { HorizontalBarChart, MetricCard, SparkAreaChart } from "@/components/dashboard/visuals";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const fetcher = async (url: string) => {
@@ -35,23 +35,22 @@ type SystemConfig = {
   anonymousAccess: boolean;
 };
 
-type HealthReport = {
+type UsageStatsResponse = {
   generatedAt: string;
-  probeKeyName: string;
+  days: number;
+  bucketSeconds: number;
   summary: {
-    overallStatus: string;
-    healthyChecks: number;
-    unhealthyChecks: number;
+    requests: number;
+    failures: number;
+    successRate: number;
+    totalTokens: number;
+    promptTokens: number;
+    completionTokens: number;
+    cacheHitRate: number;
     avgLatencyMs: number;
-    totalKeys: number;
-    activeKeys: number;
+    tokensPerSecond: number;
   };
-  history: Array<{ label: string; avgLatencyMs: number }>;
-  checks: Array<{ title: string; durationMs: number; statusLabel: string }>;
-  fullSweep?: {
-    summary: { total: number; healthy: number; failed: number; avgLatencyMs: number };
-    latencyChart: Array<{ label: string; value: number; meta?: string }>;
-  } | null;
+  series: Array<{ bucketStart: number; totalTokens: number; requests: number }>;
 };
 
 const quickLinks = [
@@ -66,9 +65,14 @@ const quickLinks = [
     href: "/admin/master-keys",
   },
   {
-    title: "健康检查",
-    description: "真实访问 NVIDIA 官方接口，检查所有模型与延迟。",
-    href: "/admin/health",
+    title: "用量统计",
+    description: "查看请求量、token 消耗、缓存命中率与延迟趋势。",
+    href: "/admin/usage",
+  },
+  {
+    title: "调用日志",
+    description: "实时查看上游池状态与最近转发请求记录。",
+    href: "/admin/logs",
   },
   {
     title: "接口调试",
@@ -77,11 +81,18 @@ const quickLinks = [
   },
 ];
 
+function formatTokenCount(value: number): string {
+  if (!Number.isFinite(value)) return "0";
+  if (Math.abs(value) >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`;
+  if (Math.abs(value) >= 1_000) return `${(value / 1_000).toFixed(1)}k`;
+  return `${Math.round(value)}`;
+}
+
 export default function AdminOverview() {
   const { data: keysData } = useSWR<KeysData>("/api/keys", fetcher);
   const { data: masterKeysData } = useSWR<MasterKeysData>("/api/master-keys", fetcher);
   const { data: systemConfig } = useSWR<SystemConfig>("/api/system/config", fetcher);
-  const { data: healthReport } = useSWR<HealthReport>("/api/health/report", fetcher);
+  const { data: usageStats } = useSWR<UsageStatsResponse>("/api/usage/stats?days=7", fetcher, { refreshInterval: 30000 });
 
   const keyWeightData = (keysData?.keys ?? [])
     .slice()
@@ -95,9 +106,13 @@ export default function AdminOverview() {
     { label: "Gemini", value: systemConfig?.enableGemini ? 1 : 0, meta: systemConfig?.enableGemini ? "已开启" : "已关闭" },
   ];
 
-  const latencyTrend = (Array.isArray(healthReport?.history) ? healthReport.history : []).map((item) => ({ label: item.label, value: Math.round(item.avgLatencyMs) }));
-  const endpointLatency = (healthReport?.checks ?? []).map((item) => ({ label: item.title.replace("NVIDIA 官方 ", ""), value: item.durationMs, meta: item.statusLabel }));
-  const fullSweepChart = Array.isArray(healthReport?.fullSweep?.latencyChart) ? healthReport.fullSweep.latencyChart : [];
+  const tokenTrend = (usageStats?.series ?? []).map((point) => {
+    const date = new Date(point.bucketStart * 1000);
+    const label = `${date.getMonth() + 1}/${date.getDate()} ${String(date.getHours()).padStart(2, "0")}:00`;
+    return { label, value: point.totalTokens };
+  });
+
+  const summary = usageStats?.summary;
 
   return (
     <div className="space-y-6">
@@ -107,33 +122,32 @@ export default function AdminOverview() {
             <div className="text-xs uppercase tracking-[0.28em] text-slate-400">今日概览</div>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 md:text-5xl">网关运行情况</h1>
             <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-500">
-              这里集中展示上游 key、自定义 API Key、协议开关和全模型健康检查结果。日常运维时，先看这一页就能快速判断网关是否正常。
+              这里集中展示上游 key、自定义 API Key、协议开关和最近 7 天的用量统计。日常运维时，先看这一页就能快速判断网关是否正常。
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
-            {healthReport ? <StatusBadge status={healthReport.summary.overallStatus} className="text-xs" /> : null}
             <div className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-600 shadow-sm">
-              最近检查：{healthReport ? new Date(healthReport.generatedAt).toLocaleTimeString() : "暂未执行"}
+              统计更新：{usageStats ? new Date(usageStats.generatedAt).toLocaleTimeString() : "暂未加载"}
             </div>
           </div>
         </div>
       </section>
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <MetricCard label="上游 Key" value={`${healthReport?.summary.totalKeys ?? keysData?.keys.length ?? 0}`} delta={`可用 ${healthReport?.summary.activeKeys ?? keysData?.stats.active ?? 0}`} tone="accent" />
+        <MetricCard label="上游 Key" value={`${keysData?.keys.length ?? 0}`} delta={`可用 ${keysData?.stats.active ?? 0}`} tone="accent" />
         <MetricCard label="自定义 API Key" value={`${masterKeysData?.keys.length ?? 0}`} delta={`匿名访问：${systemConfig?.anonymousAccess ? "开启" : "关闭"}`} tone="neutral" />
-        <MetricCard label="全模型数量" value={`${healthReport?.fullSweep?.summary.total ?? 0}`} delta={`健康 ${healthReport?.fullSweep?.summary.healthy ?? 0}`} tone="success" />
-        <MetricCard label="全模型平均延迟" value={`${Math.round(healthReport?.fullSweep?.summary.avgLatencyMs ?? 0)} ms`} delta={healthReport?.fullSweep ? `失败 ${healthReport.fullSweep.summary.failed}` : "请先做全部模型检查"} tone={healthReport?.fullSweep?.summary.failed ? "warning" : "accent"} />
+        <MetricCard label="近 7 天请求数" value={`${summary?.requests ?? 0}`} delta={`失败 ${summary?.failures ?? 0} 次 · 成功率 ${(summary?.successRate ?? 0).toFixed(1)}%`} tone="success" />
+        <MetricCard label="近 7 天平均延迟" value={`${Math.round(summary?.avgLatencyMs ?? 0)} ms`} delta={`吐字 ${(summary?.tokensPerSecond ?? 0).toFixed(1)} tok/s`} tone="accent" />
       </section>
 
       <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
         <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
           <CardHeader>
-            <CardTitle>健康检查延迟趋势</CardTitle>
-            <CardDescription>显示最近几次基线探测的平均延迟。</CardDescription>
+            <CardTitle>Token 消耗趋势</CardTitle>
+            <CardDescription>最近 7 天各时间分桶的 token 总量，总计 {formatTokenCount(summary?.totalTokens ?? 0)}。</CardDescription>
           </CardHeader>
           <CardContent>
-            <SparkAreaChart data={latencyTrend} valueFormatter={(value) => `${value} ms`} stroke="#38bdf8" fill="rgba(56, 189, 248, 0.15)" />
+            <SparkAreaChart data={tokenTrend} valueFormatter={(value) => formatTokenCount(value)} stroke="#38bdf8" fill="rgba(56, 189, 248, 0.15)" />
           </CardContent>
         </Card>
 
@@ -144,30 +158,6 @@ export default function AdminOverview() {
           </CardHeader>
           <CardContent>
             <HorizontalBarChart data={protocolData} barColor="from-sky-400 via-cyan-400 to-indigo-400" emptyLabel="暂无协议配置" />
-          </CardContent>
-        </Card>
-      </section>
-
-      <section className="grid gap-6 xl:grid-cols-2">
-        <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
-          <CardHeader>
-            <CardTitle>全模型延迟检测</CardTitle>
-            <CardDescription>最近一次“全部模型”健康检查的图表数据。</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="max-h-[420px] overflow-y-auto pr-2">
-              <HorizontalBarChart data={fullSweepChart} barColor="from-cyan-400 via-sky-400 to-indigo-500" emptyLabel="请先到健康检查页执行一次“全部模型”检查" />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
-          <CardHeader>
-            <CardTitle>官方接口耗时</CardTitle>
-            <CardDescription>最近一次基线探测中，各官方接口的响应速度。</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <HorizontalBarChart data={endpointLatency} barColor="from-violet-400 via-fuchsia-400 to-sky-400" emptyLabel="请先到健康检查页执行一次探测" />
           </CardContent>
         </Card>
       </section>
@@ -197,7 +187,7 @@ export default function AdminOverview() {
         </Card>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
         {quickLinks.map((item) => (
           <Link
             key={item.href}

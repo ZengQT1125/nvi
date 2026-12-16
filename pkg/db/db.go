@@ -368,6 +368,14 @@ func ReadStore() (*Store, error) {
 	return store, nil
 }
 
+// UsageStatsFilePath 返回用量统计的持久化文件路径；未初始化存储时返回空字符串。
+func UsageStatsFilePath() string {
+	if strings.TrimSpace(storeDir) == "" {
+		return ""
+	}
+	return filepath.Join(storeDir, "state", "usage_stats.json")
+}
+
 func UpdateStore(mutator func(*Store) error) error {
 	storeMu.Lock()
 	defer storeMu.Unlock()

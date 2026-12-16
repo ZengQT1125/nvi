@@ -407,6 +407,15 @@ func (g *Gateway) HandleGeminiContent(c *fiber.Ctx) error {
 }
 
 func (g *Gateway) executeOpenAINonStream(ctx context.Context, translatedBody []byte, model, promptStr string, temperature *float64, estTokens int, masterKey *models.MasterKey, affinityID string) proxyResult {
+	startedAt := time.Now()
+	result := g.executeOpenAINonStreamCore(ctx, translatedBody, model, promptStr, temperature, estTokens, masterKey, affinityID)
+	upstreamStatus := result.Headers["X-Gateway-Upstream-Status"]
+	success := result.StatusCode >= 200 && result.StatusCode < 300 && (upstreamStatus == "" || upstreamStatus == "success")
+	recordUsageStats(success, parseOpenAIJSONUsage(result.Body, estTokens), time.Since(startedAt).Milliseconds())
+	return result
+}
+
+func (g *Gateway) executeOpenAINonStreamCore(ctx context.Context, translatedBody []byte, model, promptStr string, temperature *float64, estTokens int, masterKey *models.MasterKey, affinityID string) proxyResult {
 	cfg := loadSystemConfig()
 	// 后台配置的参数覆盖只作用于最终上游请求体，不影响网关自己的路由/缓存判断。
 	translatedBody = applyParamOverrides(cfg.ParamOverrides, translatedBody)
@@ -521,6 +530,13 @@ func (g *Gateway) executeOpenAINonStream(ctx context.Context, translatedBody []b
 }
 
 func (g *Gateway) executeOpenAIStream(ctx context.Context, w http.ResponseWriter, translatedBody []byte, model, promptStr string, temperature *float64, estTokens int, masterKey *models.MasterKey, affinityID string) {
+	startedAt := time.Now()
+	recorded := false
+	defer func() {
+		if !recorded {
+			recordUsageStats(false, usageTotals{}, time.Since(startedAt).Milliseconds())
+		}
+	}()
 	cfg := loadSystemConfig()
 	diagnostics := newUpstreamAttemptDiagnostics("chat.stream")
 	flusher, canFlush := w.(http.Flusher)
@@ -539,6 +555,8 @@ func (g *Gateway) executeOpenAIStream(ctx context.Context, w http.ResponseWriter
 			if err := g.usageTracker.Record(ctx, masterKey, estTokens); err == nil {
 				incrementQuota(masterKey, estTokens)
 			}
+			recorded = true
+			recordUsageStats(true, parseOpenAIStreamUsageText([]byte(cached), estTokens), time.Since(startedAt).Milliseconds())
 			return
 		}
 	}
@@ -686,6 +704,8 @@ func (g *Gateway) executeOpenAIStream(ctx context.Context, w http.ResponseWriter
 		} else {
 			diagnostics.finalize("success", "")
 		}
+		recorded = true
+		recordUsageStats(!streamInterrupted, parseOpenAIStreamUsageText(responseBuffer.Bytes(), estTokens), time.Since(startedAt).Milliseconds())
 		return
 	}
 	// 所有重试耗尽：根据 SilentFallbackOnExhaustion 决定假流 vs 真错误。
