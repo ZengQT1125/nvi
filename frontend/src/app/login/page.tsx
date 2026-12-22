@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Cpu } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,23 +39,28 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[linear-gradient(180deg,#f8fafc_0%,#eef4ff_40%,#f8fafc_100%)] p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>管理后台登录</CardTitle>
-          <CardDescription>请输入 ADMIN_TOKEN 配置的管理后台密码。</CardDescription>
+    <div className="flex min-h-screen items-center justify-center bg-[var(--bg-app)] p-6">
+      <Card className="w-full max-w-sm">
+        <CardHeader className="space-y-3">
+          <div className="grid h-10 w-10 place-items-center rounded-xl border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] text-[var(--primary)]">
+            <Cpu className="h-5 w-5" strokeWidth={1.8} />
+          </div>
+          <div>
+            <CardTitle>NVIDIA API 网关</CardTitle>
+            <CardDescription className="mt-1">输入管理密码以继续</CardDescription>
+          </div>
         </CardHeader>
         <CardContent>
-          <form onSubmit={submit} className="space-y-4">
+          <form onSubmit={submit} className="space-y-3.5">
             <Input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="管理后台密码"
+              placeholder="管理密码"
               autoFocus
             />
-            {error ? <p className="text-sm text-red-600">{error}</p> : null}
-            <Button type="submit" disabled={loading || !password}>
+            {error ? <p className="text-xs text-[var(--status-danger-text)]">{error}</p> : null}
+            <Button type="submit" className="w-full" disabled={loading || !password}>
               {loading ? "登录中..." : "登录"}
             </Button>
           </form>

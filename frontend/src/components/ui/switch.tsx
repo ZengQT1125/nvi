@@ -12,15 +12,15 @@ function Switch({ checked, onCheckedChange, className }: { checked: boolean; onC
       aria-checked={checked}
       onClick={() => onCheckedChange(!checked)}
       className={cn(
-        "relative inline-flex h-7 w-12 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-sky-100",
-        checked ? "border-sky-300 bg-sky-500/90" : "border-slate-200 bg-slate-200",
+        "relative inline-flex h-6 w-10.5 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-soft)]",
+        checked ? "bg-[var(--primary)]" : "bg-[var(--toggle-off)]",
         className,
       )}
     >
       <span
         className={cn(
-          "inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform",
-          checked ? "translate-x-6" : "translate-x-1",
+          "inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-sm transition-transform duration-150",
+          checked ? "translate-x-5" : "translate-x-0.75",
         )}
       />
     </button>

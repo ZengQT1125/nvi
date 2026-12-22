@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
+import { Copy } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { copyToClipboard } from "@/lib/clipboard";
@@ -52,6 +53,8 @@ interface MasterKeyFormState {
   quotaUnlimited: boolean;
 }
 
+type ExampleTab = "models" | "openai" | "responses" | "embeddings" | "claude" | "gemini";
+
 const emptyForm: MasterKeyFormState = {
   name: "",
   key: "",
@@ -86,16 +89,8 @@ function buildEditForm(key: MasterKey): MasterKeyFormState {
   };
 }
 
-function formatRPM(value: number) {
-  return value === 0 ? "不限" : String(value);
-}
-
-function formatTPM(value: number) {
-  return value === 0 ? "不限" : String(value);
-}
-
-function formatQuota(value: number) {
-  return value === -1 ? "不限" : String(value);
+function formatLimit(value: number, unlimitedValue = 0) {
+  return value === unlimitedValue ? "不限" : String(value);
 }
 
 export default function MasterKeysPage() {
@@ -114,6 +109,7 @@ export default function MasterKeysPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [plainKeyNotice, setPlainKeyNotice] = useState<string | null>(null);
   const [exampleToken, setExampleToken] = useState<string>("sk-<your-custom-api-key>");
+  const [activeTab, setActiveTab] = useState<ExampleTab>("openai");
 
   useEffect(() => {
     if (!message && !errorMessage) return;
@@ -148,19 +144,19 @@ export default function MasterKeysPage() {
     if (!form.name.trim()) return "名称不能为空。";
 
     if (!form.rpmUnlimited) {
-      if (!form.rpm.trim()) return "关闭 RPM 不限后，请填写大于 0 的值。";
+      if (!form.rpm.trim()) return "请填写 RPM 上限。";
       const rpm = Number(form.rpm);
       if (!Number.isInteger(rpm) || rpm <= 0) return "RPM 必须是大于 0 的整数。";
     }
 
     if (!form.tpmUnlimited) {
-      if (!form.tpm.trim()) return "关闭 TPM 不限后，请填写大于 0 的值。";
+      if (!form.tpm.trim()) return "请填写 TPM 上限。";
       const tpm = Number(form.tpm);
       if (!Number.isInteger(tpm) || tpm <= 0) return "TPM 必须是大于 0 的整数。";
     }
 
     if (!form.quotaUnlimited) {
-      if (!form.quota.trim()) return "关闭配额不限后，请填写 0 或更大的数字。";
+      if (!form.quota.trim()) return "请填写总配额。";
       const quota = Number(form.quota);
       if (!Number.isInteger(quota) || quota < 0) return "配额必须是 0 或更大的整数。";
     }
@@ -189,11 +185,11 @@ export default function MasterKeysPage() {
       });
       const payload = await res.json().catch(() => null);
       if (!res.ok) {
-        setErrorMessage(payload?.error || "创建自定义 API Key 失败。");
+        setErrorMessage(payload?.error || "创建失败。");
         return;
       }
       setCreateForm({ ...emptyForm });
-      setMessage(payload?.message || "自定义 API Key 已创建。");
+      setMessage(payload?.message || "已创建自定义 API Key。");
       setVisibleToken(payload?.plainKey ?? null);
       await mutate();
     } finally {
@@ -233,7 +229,7 @@ export default function MasterKeysPage() {
         setErrorMessage(payload?.error || "保存失败。");
         return;
       }
-      setMessage(payload?.message || "自定义 API Key 已更新。");
+      setMessage(payload?.message || "已更新自定义 API Key。");
       setVisibleToken(payload?.plainKey ?? null);
       cancelEdit();
       await mutate();
@@ -283,7 +279,7 @@ export default function MasterKeysPage() {
   const rotateKey = async (id: number) => {
     resetMessages();
     setVisibleToken(null);
-    if (!window.confirm(`确定要轮换自定义 API Key #${id.toString().padStart(4, "0")} 吗？旧 Key 会马上失效。`)) {
+    if (!window.confirm(`确定要轮换自定义 API Key #${id.toString().padStart(4, "0")} 吗？旧 Key 会立即失效。`)) {
       return;
     }
     setBusyId(id);
@@ -291,11 +287,11 @@ export default function MasterKeysPage() {
       const res = await fetch(`/api/master-keys/${id}/rotate`, { method: "POST" });
       const payload = await res.json().catch(() => null);
       if (!res.ok || !payload?.plainKey) {
-        setErrorMessage(payload?.error || "轮换自定义 API Key 失败。");
+        setErrorMessage(payload?.error || "轮换失败。");
         return;
       }
       setVisibleToken(payload.plainKey);
-      setMessage(payload?.message || "自定义 API Key 已轮换。");
+      setMessage(payload?.message || "已轮换 API Key。");
       await mutate();
     } finally {
       setBusyId(null);
@@ -313,7 +309,7 @@ export default function MasterKeysPage() {
         setErrorMessage(payload?.error || "删除失败。");
         return;
       }
-      setMessage(payload?.message || "自定义 API Key 已删除。");
+      setMessage(payload?.message || "已删除自定义 API Key。");
       if (editingId === id) cancelEdit();
       await mutate();
     } finally {
@@ -321,33 +317,32 @@ export default function MasterKeysPage() {
     }
   };
 
-  const curlExamples = {
-    models: `curl ${gatewayBaseURL}/v1/models \\
-  -H "Authorization: Bearer ${exampleToken}"`,
-    openai: `curl ${gatewayBaseURL}/v1/chat/completions \\
+  const curlExamples: Record<ExampleTab, { label: string; snippet: string }> = {
+    openai: {
+      label: "Chat",
+      snippet: `curl ${gatewayBaseURL}/v1/chat/completions \\
   -H "Authorization: Bearer ${exampleToken}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "model": "gpt-4o",
-    "messages": [{"role": "user", "content": "你好，请简单介绍一下这个网关。"}],
+    "messages": [{"role": "user", "content": "Hello"}],
     "stream": false
   }'`,
-    responses: `curl ${gatewayBaseURL}/v1/responses \\
+    },
+    responses: {
+      label: "Responses",
+      snippet: `curl ${gatewayBaseURL}/v1/responses \\
   -H "Authorization: Bearer ${exampleToken}" \\
   -H "Content-Type: application/json" \\
   -d '{
     "model": "gpt-4o",
-    "input": "写一个 Go hello world",
+    "input": "Write a Go hello world",
     "stream": false
   }'`,
-    embeddings: `curl ${gatewayBaseURL}/v1/embeddings \\
-  -H "Authorization: Bearer ${exampleToken}" \\
-  -H "Content-Type: application/json" \\
-  -d '{
-    "model": "text-embedding-3-small",
-    "input": ["NVIDIA", "OpenAI compatibility"]
-  }'`,
-    claude: `curl ${gatewayBaseURL}/anthropic/v1/messages \\
+    },
+    claude: {
+      label: "Claude",
+      snippet: `curl ${gatewayBaseURL}/anthropic/v1/messages \\
   -H "x-api-key: ${exampleToken}" \\
   -H "anthropic-version: 2023-06-01" \\
   -H "Content-Type: application/json" \\
@@ -355,235 +350,290 @@ export default function MasterKeysPage() {
     "model": "claude-sonnet-4-6",
     "max_tokens": 1024,
     "stream": false,
-    "messages": [{"role": "user", "content": "你好"}]
+    "messages": [{"role": "user", "content": "Hello"}]
   }'`,
-    gemini: `curl "${gatewayBaseURL}/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse" \\
+    },
+    gemini: {
+      label: "Gemini",
+      snippet: `curl "${gatewayBaseURL}/v1beta/models/gemini-2.5-pro:streamGenerateContent?alt=sse" \\
   -H "x-goog-api-key: ${exampleToken}" \\
   -H "Content-Type: application/json" \\
   -d '{
-    "contents": [
-      {
-        "role": "user",
-        "parts": [{"text": "你好"}]
-      }
-    ]
+    "contents": [{"role": "user", "parts": [{"text": "Hello"}]}]
   }'`,
+    },
+    embeddings: {
+      label: "Embeddings",
+      snippet: `curl ${gatewayBaseURL}/v1/embeddings \\
+  -H "Authorization: Bearer ${exampleToken}" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "model": "text-embedding-3-small",
+    "input": ["NVIDIA", "OpenAI compatibility"]
+  }'`,
+    },
+    models: {
+      label: "Models",
+      snippet: `curl ${gatewayBaseURL}/v1/models \\
+  -H "Authorization: Bearer ${exampleToken}"`,
+    },
   };
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-[30px] border border-slate-200/70 bg-white/90 p-8 shadow-sm">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <div className="text-xs uppercase tracking-[0.24em] text-slate-400">自定义 API Key</div>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">给下游系统分配网关 API Key</h1>
-            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-500">
-              这里管理的是下游访问网关时要填写的自定义 API Key。给 OpenAI 客户端填写的 api_key，就是这里创建的自定义 API Key；base_url 请填 {gatewayBaseURL}/v1。
-            </p>
-          </div>
-          <div className="rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm text-slate-600">
-            当前 API Key 数量：{keys.length}
-          </div>
-        </div>
-      </section>
-
+    <div className="space-y-5">
       {keys.length === 0 && systemConfig && !systemConfig.anonymousAccess ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm leading-7 text-rose-700">
-          当前未开启匿名访问，且还没有任何自定义 API Key。请先创建一个 key，再去调用 /v1/models 或 /v1/chat/completions。
+        <div className="rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
+          当前未开启匿名访问且尚无自定义 API Key，请先创建一个 Key。
         </div>
       ) : null}
 
       {(message || errorMessage) && (
-        <div className={`rounded-2xl border px-5 py-4 text-sm ${errorMessage ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
+        <div
+          className={`rounded-xl border px-4 py-3 text-[13px] ${
+            errorMessage
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
+              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
+          }`}
+        >
           {errorMessage || message}
         </div>
       )}
 
       {plainKeyNotice ? (
-        <Card className="border border-amber-200 bg-amber-50/80 shadow-sm">
-          <CardHeader>
-            <CardTitle>请先保存这个新的自定义 API Key</CardTitle>
-            <CardDescription>出于安全考虑，明文 API Key 只会在这里显示一次。</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="rounded-2xl border border-amber-200 bg-white px-4 py-3 font-mono text-sm text-slate-900">{plainKeyNotice}</div>
-            <Button onClick={() => copyText(plainKeyNotice, "已复制最新自定义 API Key")}>复制 API Key</Button>
-          </CardContent>
-        </Card>
+        <div className="flex flex-col gap-3 rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-1">
+            <div className="text-xs font-medium text-[var(--status-warning-text)]">明文 Key（仅本次展示）</div>
+            <div className="break-all font-mono text-[13px] text-[var(--text-primary)]">{plainKeyNotice}</div>
+          </div>
+          <Button size="sm" onClick={() => copyText(plainKeyNotice, "已复制 API Key")}>
+            <Copy className="h-3.5 w-3.5" />
+            复制 Key
+          </Button>
+        </div>
       ) : null}
 
-      <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-        <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
+      <section className="grid items-stretch gap-5 xl:grid-cols-[0.95fr_1.05fr]">
+        <Card className="h-full">
           <CardHeader>
             <CardTitle>新建自定义 API Key</CardTitle>
-            <CardDescription>默认三项都不限；关闭“不限”后，再填写具体数值。</CardDescription>
+            <CardDescription>下游客户端鉴权凭证，默认不限速率与配额</CardDescription>
           </CardHeader>
-          <CardContent>
-            <form onSubmit={handleCreate} className="space-y-4">
-              <label className="block space-y-2">
-                <span className="text-sm text-slate-500">名称</span>
-                <Input value={createForm.name} onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })} placeholder="例如：内部工具" />
-              </label>
-              <label className="block space-y-2">
-                <span className="text-sm text-slate-500">自定义 Key（可选）</span>
-                <Input value={createForm.key} onChange={(e) => setCreateForm({ ...createForm, key: e.target.value })} placeholder="留空则自动生成" />
-              </label>
+          <CardContent className="flex flex-1 flex-col">
+            <form onSubmit={handleCreate} className="flex flex-1 flex-col justify-between gap-4">
+              <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-[var(--text-secondary)]">名称</span>
+                    <Input
+                      value={createForm.name}
+                      onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
+                      placeholder="例如：内部工具"
+                    />
+                  </label>
+                  <label className="block space-y-1.5">
+                    <span className="text-xs font-medium text-[var(--text-secondary)]">自定义 Key（可选）</span>
+                    <Input
+                      value={createForm.key}
+                      onChange={(e) => setCreateForm({ ...createForm, key: e.target.value })}
+                      placeholder="留空自动生成"
+                    />
+                  </label>
+                </div>
 
-              <LimitField
-                label="RPM"
-                description="每分钟最多允许多少次请求。"
-                unlimited={createForm.rpmUnlimited}
-                onUnlimitedChange={(checked) => setCreateForm({ ...createForm, rpmUnlimited: checked, rpm: checked ? "" : createForm.rpm })}
-                value={createForm.rpm}
-                onValueChange={(value) => setCreateForm({ ...createForm, rpm: value })}
-                placeholder="例如 60"
-              />
+                <LimitField
+                  label="RPM"
+                  unlimited={createForm.rpmUnlimited}
+                  onUnlimitedChange={(checked) => setCreateForm({ ...createForm, rpmUnlimited: checked, rpm: checked ? "" : createForm.rpm })}
+                  value={createForm.rpm}
+                  onValueChange={(value) => setCreateForm({ ...createForm, rpm: value })}
+                  placeholder="每分钟请求数，如 60"
+                />
 
-              <LimitField
-                label="TPM"
-                description="每分钟最多允许消耗多少 token。"
-                unlimited={createForm.tpmUnlimited}
-                onUnlimitedChange={(checked) => setCreateForm({ ...createForm, tpmUnlimited: checked, tpm: checked ? "" : createForm.tpm })}
-                value={createForm.tpm}
-                onValueChange={(value) => setCreateForm({ ...createForm, tpm: value })}
-                placeholder="例如 120000"
-              />
+                <LimitField
+                  label="TPM"
+                  unlimited={createForm.tpmUnlimited}
+                  onUnlimitedChange={(checked) => setCreateForm({ ...createForm, tpmUnlimited: checked, tpm: checked ? "" : createForm.tpm })}
+                  value={createForm.tpm}
+                  onValueChange={(value) => setCreateForm({ ...createForm, tpm: value })}
+                  placeholder="每分钟 Token，如 120000"
+                />
 
-              <LimitField
-                label="总配额"
-                description="整个生命周期内最多允许消耗多少 token。"
-                unlimited={createForm.quotaUnlimited}
-                onUnlimitedChange={(checked) => setCreateForm({ ...createForm, quotaUnlimited: checked, quota: checked ? "" : createForm.quota })}
-                value={createForm.quota}
-                onValueChange={(value) => setCreateForm({ ...createForm, quota: value })}
-                placeholder="例如 500000"
-              />
+                <LimitField
+                  label="总配额"
+                  unlimited={createForm.quotaUnlimited}
+                  onUnlimitedChange={(checked) => setCreateForm({ ...createForm, quotaUnlimited: checked, quota: checked ? "" : createForm.quota })}
+                  value={createForm.quota}
+                  onValueChange={(value) => setCreateForm({ ...createForm, quota: value })}
+                  placeholder="总 Token 上限，如 500000"
+                />
+              </div>
 
-              <div className="flex gap-3">
-                <Button type="submit" disabled={isSubmitting}>{isSubmitting ? "创建中..." : "创建 API Key"}</Button>
+              <div>
+                <Button type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? "创建中..." : "创建 API Key"}
+                </Button>
               </div>
             </form>
           </CardContent>
         </Card>
 
-        <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
+        <Card className="h-full">
           <CardHeader>
-            <CardTitle>调用示例</CardTitle>
-            <CardDescription>下面这些命令会直接打到真实网关出口：{gatewayBaseURL}</CardDescription>
+            <CardTitle>接入示例</CardTitle>
+            <CardDescription className="font-mono">{gatewayBaseURL}</CardDescription>
+            <CardAction>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => copyText(curlExamples[activeTab].snippet, `已复制 ${curlExamples[activeTab].label} 示例`)}
+              >
+                <Copy className="h-3 w-3" />
+                复制命令
+              </Button>
+            </CardAction>
           </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-4 text-sm leading-7 text-sky-800">
-              <div>1. 先用 <span className="font-mono">GET {gatewayBaseURL}/v1/models</span> 验证鉴权是否成功。</div>
-              <div>2. 再用 <span className="font-mono">POST {gatewayBaseURL}/v1/chat/completions</span> 验证模型调用是否成功。</div>
+          <CardContent className="flex flex-1 flex-col gap-3">
+            <div className="flex flex-wrap gap-1 rounded-lg bg-[var(--seg-track)] p-1">
+              {(Object.keys(curlExamples) as ExampleTab[]).map((tabKey) => {
+                const active = activeTab === tabKey;
+                return (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    onClick={() => setActiveTab(tabKey)}
+                    className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                      active
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {curlExamples[tabKey].label}
+                  </button>
+                );
+              })}
             </div>
-            {([
-              ["获取模型列表", curlExamples.models],
-              ["OpenAI Chat", curlExamples.openai],
-              ["OpenAI Responses", curlExamples.responses],
-              ["OpenAI Embeddings", curlExamples.embeddings],
-              ["Claude", curlExamples.claude],
-              ["Gemini", curlExamples.gemini],
-            ] as const).map(([label, snippet]) => (
-              <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                <div className="mb-2 flex items-center justify-between gap-3">
-                  <div className="text-sm font-medium text-slate-800">{label}</div>
-                  <Button variant="outline" size="sm" onClick={() => copyText(snippet, `已复制 ${label} 示例命令`)}>
-                    复制
-                  </Button>
-                </div>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-all text-xs text-slate-600">{snippet}</pre>
-              </div>
-            ))}
+            <pre className="flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3.5 font-mono text-xs leading-6 text-[var(--text-primary)]">
+              {curlExamples[activeTab].snippet}
+            </pre>
           </CardContent>
         </Card>
       </section>
 
-      <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
+      <Card>
         <CardHeader>
-          <CardTitle>自定义 API Key 列表</CardTitle>
-          <CardDescription>可以复制、轮换、编辑、启用或删除现有的网关 API Key。</CardDescription>
+          <CardTitle>API Key 列表</CardTitle>
+          <CardDescription>共 {keys.length} 个</CardDescription>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {error ? <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">读取自定义 API Key 列表失败，请稍后重试。</div> : null}
+        <CardContent className="space-y-3">
+          {error ? (
+            <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
+              读取列表失败，请稍后重试。
+            </div>
+          ) : null}
+
           {keys.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center text-sm text-slate-500">当前还没有自定义 API Key。</div>
+            <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+              暂无自定义 API Key
+            </div>
           ) : (
-            <div className="space-y-4">
+            <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]">
               {keys.map((key) => {
                 const isEditing = editingId === key.id;
                 const isBusy = busyId === key.id;
                 return (
-                  <div key={key.id} className="rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
-                    <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <div className="text-lg font-semibold text-slate-900">{key.name}</div>
-                          <Badge variant={key.status === "Active" ? "default" : "outline"}>{key.status === "Active" ? "启用中" : "已停用"}</Badge>
-                          <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-xs text-slate-500">#{String(key.id).padStart(4, "0")}</span>
+                  <div key={key.id} className="p-4 transition-colors hover:bg-[var(--bg-hover)]">
+                    <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-xs text-[var(--text-tertiary)]">#{String(key.id).padStart(4, "0")}</span>
+                          <span className="text-[14px] font-semibold text-[var(--text-primary)]">{key.name}</span>
+                          <Badge variant={key.status === "Active" ? "default" : "secondary"}>
+                            {key.status === "Active" ? "启用中" : "已停用"}
+                          </Badge>
+                          <span className="rounded-md border border-[var(--border)] bg-[var(--bg-muted)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                            {key.maskedKey}
+                          </span>
                         </div>
-                        <div className="mt-3 grid gap-2 text-sm text-slate-500 md:grid-cols-2 xl:grid-cols-4">
-                          <div>Key 预览：<span className="font-mono text-slate-700">{key.maskedKey}</span></div>
-                          <div>RPM：{formatRPM(key.rpm)}</div>
-                          <div>TPM：{formatTPM(key.tpm)}</div>
-                          <div>配额：{formatQuota(key.quota)}</div>
-                          <div>已用：{key.usedQuota}</div>
-                          <div>创建时间：{new Date(key.createdAt).toLocaleString()}</div>
-                          <div className="md:col-span-2">更新时间：{new Date(key.updatedAt).toLocaleString()}</div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)] tabular-nums">
+                          <span>RPM {formatLimit(key.rpm, 0)}</span>
+                          <span>TPM {formatLimit(key.tpm, 0)}</span>
+                          <span>配额 {formatLimit(key.quota, -1)}</span>
+                          <span>已用 {key.usedQuota}</span>
+                          <span>更新 {new Date(key.updatedAt).toLocaleString()}</span>
                         </div>
                       </div>
-                      <div className="flex flex-wrap gap-2 xl:max-w-sm xl:justify-end">
-                        <Button variant="outline" size="sm" onClick={() => revealAndCopyKey(key.id)} disabled={isBusy}>复制 API Key</Button>
-                        <Button variant="outline" size="sm" onClick={() => rotateKey(key.id)} disabled={isBusy}>轮换 API Key</Button>
-                        <Button variant="outline" size="sm" onClick={() => (isEditing ? cancelEdit() : startEdit(key))} disabled={isBusy}>{isEditing ? "收起编辑" : "编辑"}</Button>
-                        <Button variant="outline" size="sm" onClick={() => updateStatus(key.id, key.status === "Disabled" ? "Active" : "Disabled")} disabled={isBusy}>{key.status === "Disabled" ? "启用" : "禁用"}</Button>
-                        <Button variant="destructive" size="sm" onClick={() => deleteKey(key.id)} disabled={isBusy}>删除</Button>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button variant="outline" size="xs" onClick={() => revealAndCopyKey(key.id)} disabled={isBusy}>
+                          复制
+                        </Button>
+                        <Button variant="outline" size="xs" onClick={() => rotateKey(key.id)} disabled={isBusy}>
+                          轮换
+                        </Button>
+                        <Button variant="outline" size="xs" onClick={() => (isEditing ? cancelEdit() : startEdit(key))} disabled={isBusy}>
+                          {isEditing ? "收起" : "编辑"}
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="xs"
+                          onClick={() => updateStatus(key.id, key.status === "Disabled" ? "Active" : "Disabled")}
+                          disabled={isBusy}
+                        >
+                          {key.status === "Disabled" ? "启用" : "禁用"}
+                        </Button>
+                        <Button variant="destructive" size="xs" onClick={() => deleteKey(key.id)} disabled={isBusy}>
+                          删除
+                        </Button>
                       </div>
                     </div>
 
                     {isEditing ? (
-                      <div className="mt-4 space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
-                        <label className="block space-y-2">
-                          <span className="text-sm text-slate-500">名称</span>
-                          <Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder="名称" />
-                        </label>
-                        <label className="block space-y-2">
-                          <span className="text-sm text-slate-500">自定义 Key（可选）</span>
-                          <Input value={editForm.key} onChange={(e) => setEditForm({ ...editForm, key: e.target.value })} placeholder="留空则不改 API Key" />
-                        </label>
+                      <div className="mt-3 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3.5">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <label className="block space-y-1">
+                            <span className="text-xs text-[var(--text-secondary)]">名称</span>
+                            <Input value={editForm.name} onChange={(e) => setEditForm({ ...editForm, name: e.target.value })} placeholder="名称" />
+                          </label>
+                          <label className="block space-y-1">
+                            <span className="text-xs text-[var(--text-secondary)]">自定义 Key（留空不修改）</span>
+                            <Input value={editForm.key} onChange={(e) => setEditForm({ ...editForm, key: e.target.value })} placeholder="留空不修改" />
+                          </label>
+                        </div>
 
-                        <LimitField
-                          label="RPM"
-                          description="每分钟最多允许多少次请求。"
-                          unlimited={editForm.rpmUnlimited}
-                          onUnlimitedChange={(checked) => setEditForm({ ...editForm, rpmUnlimited: checked, rpm: checked ? "" : editForm.rpm })}
-                          value={editForm.rpm}
-                          onValueChange={(value) => setEditForm({ ...editForm, rpm: value })}
-                          placeholder="例如 60"
-                        />
+                        <div className="grid gap-2.5 lg:grid-cols-3">
+                          <LimitField
+                            label="RPM"
+                            unlimited={editForm.rpmUnlimited}
+                            onUnlimitedChange={(checked) => setEditForm({ ...editForm, rpmUnlimited: checked, rpm: checked ? "" : editForm.rpm })}
+                            value={editForm.rpm}
+                            onValueChange={(value) => setEditForm({ ...editForm, rpm: value })}
+                            placeholder="例如 60"
+                          />
+                          <LimitField
+                            label="TPM"
+                            unlimited={editForm.tpmUnlimited}
+                            onUnlimitedChange={(checked) => setEditForm({ ...editForm, tpmUnlimited: checked, tpm: checked ? "" : editForm.tpm })}
+                            value={editForm.tpm}
+                            onValueChange={(value) => setEditForm({ ...editForm, tpm: value })}
+                            placeholder="例如 120000"
+                          />
+                          <LimitField
+                            label="总配额"
+                            unlimited={editForm.quotaUnlimited}
+                            onUnlimitedChange={(checked) => setEditForm({ ...editForm, quotaUnlimited: checked, quota: checked ? "" : editForm.quota })}
+                            value={editForm.quota}
+                            onValueChange={(value) => setEditForm({ ...editForm, quota: value })}
+                            placeholder="例如 500000"
+                          />
+                        </div>
 
-                        <LimitField
-                          label="TPM"
-                          description="每分钟最多允许消耗多少 token。"
-                          unlimited={editForm.tpmUnlimited}
-                          onUnlimitedChange={(checked) => setEditForm({ ...editForm, tpmUnlimited: checked, tpm: checked ? "" : editForm.tpm })}
-                          value={editForm.tpm}
-                          onValueChange={(value) => setEditForm({ ...editForm, tpm: value })}
-                          placeholder="例如 120000"
-                        />
-
-                        <LimitField
-                          label="总配额"
-                          description="整个生命周期内最多允许消耗多少 token。"
-                          unlimited={editForm.quotaUnlimited}
-                          onUnlimitedChange={(checked) => setEditForm({ ...editForm, quotaUnlimited: checked, quota: checked ? "" : editForm.quota })}
-                          value={editForm.quota}
-                          onValueChange={(value) => setEditForm({ ...editForm, quota: value })}
-                          placeholder="例如 500000"
-                        />
-
-                        <div className="flex gap-3">
-                          <Button size="sm" onClick={() => submitEdit(key.id)} disabled={isBusy}>保存</Button>
-                          <Button variant="outline" size="sm" onClick={cancelEdit}>取消</Button>
+                        <div className="flex items-center gap-2">
+                          <Button size="sm" onClick={() => submitEdit(key.id)} disabled={isBusy}>
+                            保存
+                          </Button>
+                          <Button variant="outline" size="sm" onClick={cancelEdit}>
+                            取消
+                          </Button>
                         </div>
                       </div>
                     ) : null}
@@ -600,7 +650,6 @@ export default function MasterKeysPage() {
 
 function LimitField({
   label,
-  description,
   unlimited,
   onUnlimitedChange,
   value,
@@ -608,7 +657,6 @@ function LimitField({
   placeholder,
 }: {
   label: string;
-  description: string;
   unlimited: boolean;
   onUnlimitedChange: (checked: boolean) => void;
   value: string;
@@ -616,30 +664,26 @@ function LimitField({
   placeholder: string;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="text-sm font-medium text-slate-800">{label}</div>
-          <div className="mt-1 text-xs leading-6 text-slate-500">{description}</div>
-        </div>
-        <div className="flex items-center gap-3 text-sm text-slate-600">
+    <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3.5 py-2.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[13px] font-medium text-[var(--text-primary)]">{label}</span>
+        <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
           <span>{unlimited ? "不限" : "自定义"}</span>
           <Switch checked={unlimited} onCheckedChange={onUnlimitedChange} />
         </div>
       </div>
-      <div className="mt-4 space-y-2">
-        <Input
-          type="number"
-          min="0"
-          value={unlimited ? "" : value}
-          onChange={(e) => onValueChange(e.target.value)}
-          placeholder={placeholder}
-          disabled={unlimited}
-        />
-        <div className="text-xs text-slate-500">
-          {unlimited ? `当前 ${label} 不受限制。` : `请输入 ${label} 的具体值。`}
+      {!unlimited ? (
+        <div className="mt-2">
+          <Input
+            type="number"
+            min="0"
+            value={value}
+            onChange={(e) => onValueChange(e.target.value)}
+            placeholder={placeholder}
+            className="h-8 text-xs"
+          />
         </div>
-      </div>
+      ) : null}
     </div>
   );
 }

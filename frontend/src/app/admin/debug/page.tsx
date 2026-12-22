@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import useSWR from "swr";
+import { Copy, Play, RefreshCw, Search, Zap } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -22,6 +23,7 @@ const fetcher = async (url: string) => {
 
 type TokenHeader = "authorization" | "x-api-key" | "x-goog-api-key";
 type TestMode = "models" | "chat" | "responses" | "embeddings" | "claude" | "gemini_generate" | "gemini_stream";
+type ResponseTab = "json" | "raw" | "headers";
 
 type MasterKeyItem = {
   id: number;
@@ -117,12 +119,19 @@ export default function DebugGatewayPage() {
     isLoading: upstreamModelsLoading,
     mutate: mutateUpstreamModels,
   } = useSWR<UpstreamModelsResponse>("/api/upstream/models", fetcher, { refreshInterval: 600000 });
+
   const upstreamModelIds = useMemo(
     () => Array.from(new Set((upstreamModels?.models ?? []).map((item) => item.id).filter(Boolean))),
     [upstreamModels],
   );
   const [models, setModels] = useState<string[]>([]);
+  const [modelSearch, setModelSearch] = useState("");
   const modelOptions = useMemo(() => Array.from(new Set([...upstreamModelIds, ...models])), [upstreamModelIds, models]);
+  const filteredUpstreamModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return upstreamModelIds;
+    return upstreamModelIds.filter((id) => id.toLowerCase().includes(q));
+  }, [upstreamModelIds, modelSearch]);
 
   const masterKeys = masterKeysData?.keys ?? [];
   const gatewayBaseURL = systemConfig?.gatewayBaseURL || "http://127.0.0.1:18080";
@@ -139,27 +148,22 @@ export default function DebugGatewayPage() {
   const [sending, setSending] = useState(false);
   const [loadingModels, setLoadingModels] = useState(false);
   const [selectedModel, setSelectedModel] = useState("");
+  const activeModel = selectedModel || upstreamModelIds[0] || "";
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<DebugResult | null>(null);
+  const [responseTab, setResponseTab] = useState<ResponseTab>("json");
   const [batchResults, setBatchResults] = useState<BatchItem[]>([]);
-
-  useEffect(() => {
-    if (!selectedModel && upstreamModelIds.length > 0) {
-      setSelectedModel(upstreamModelIds[0]);
-      applyRecommendedTemplate(testMode, upstreamModelIds[0]);
-    }
-  }, [upstreamModelIds, selectedModel, testMode]);
 
   const selectAndCopyModel = async (modelId: string) => {
     setSelectedModel(modelId);
     applyRecommendedTemplate(testMode, modelId);
     const copied = await copyToClipboard(modelId);
     if (copied) {
-      setMessage(`已复制模型 ID：${modelId}`);
+      setMessage(`已选中并复制：${modelId}`);
       setError(null);
     } else {
-      setError(`复制模型 ID 失败，请手动复制：${modelId}`);
+      setError(`复制失败，请手动复制：${modelId}`);
     }
   };
 
@@ -198,7 +202,7 @@ export default function DebugGatewayPage() {
         return;
       }
       setToken(payload.plainKey);
-      setMessage(`已载入 ${payload?.name || "自定义 API Key"}`);
+      setMessage(`已载入 ${payload?.name || "API Key"}`);
     } catch {
       setError("载入 API Key 失败。");
     } finally {
@@ -206,7 +210,16 @@ export default function DebugGatewayPage() {
     }
   };
 
-  const sendDebugRequest = async (override?: Partial<{ mode: TestMode; path: string; method: "GET" | "POST"; tokenHeader: TokenHeader; body: string; extraHeadersText: string; }>) => {
+  const sendDebugRequest = async (
+    override?: Partial<{
+      mode: TestMode;
+      path: string;
+      method: "GET" | "POST";
+      tokenHeader: TokenHeader;
+      body: string;
+      extraHeadersText: string;
+    }>,
+  ) => {
     const finalPath = override?.path ?? path;
     const finalMethod = override?.method ?? method;
     const finalTokenHeader = override?.tokenHeader ?? tokenHeader;
@@ -218,14 +231,21 @@ export default function DebugGatewayPage() {
       try {
         Object.assign(headers, JSON.parse(finalHeadersText));
       } catch {
-        throw new Error("额外请求头 JSON 无法解析");
+        throw new Error("额外请求头 JSON 格式错误");
       }
     }
 
     const res = await fetch("/api/debug/gateway", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ path: finalPath, method: finalMethod, token, tokenHeader: finalTokenHeader, headers, body: finalMethod === "GET" ? "" : finalBody }),
+      body: JSON.stringify({
+        path: finalPath,
+        method: finalMethod,
+        token,
+        tokenHeader: finalTokenHeader,
+        headers,
+        body: finalMethod === "GET" ? "" : finalBody,
+      }),
     });
     return (await res.json()) as DebugResult;
   };
@@ -237,10 +257,11 @@ export default function DebugGatewayPage() {
     try {
       const payload = await sendDebugRequest();
       setResult(payload);
+      setResponseTab(payload.bodyJson ? "json" : "raw");
       if (!payload.ok) {
         setError(payload.error || `请求返回 ${payload.status || 500}`);
       } else {
-        setMessage(`请求完成：${payload.status} ${payload.statusText}`);
+        setMessage(`完成：HTTP ${payload.status} · ${payload.durationMs} ms`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "调试请求失败。");
@@ -254,7 +275,14 @@ export default function DebugGatewayPage() {
     setError(null);
     setMessage(null);
     try {
-      const payload = await sendDebugRequest({ mode: "models", path: "/v1/models", method: "GET", tokenHeader: "authorization", body: "", extraHeadersText: "" });
+      const payload = await sendDebugRequest({
+        mode: "models",
+        path: "/v1/models",
+        method: "GET",
+        tokenHeader: "authorization",
+        body: "",
+        extraHeadersText: "",
+      });
       setResult(payload);
       if (!payload.ok) {
         setError(payload.error || "获取模型列表失败。");
@@ -276,22 +304,20 @@ export default function DebugGatewayPage() {
   };
 
   const runBatchTest = async () => {
-    if (!selectedModel) {
-      setError("请先获取模型列表并选择一个模型。");
+    if (!activeModel) {
+      setError("请先选择一个模型。");
       return;
     }
     setSending(true);
     setError(null);
     setMessage(null);
     setBatchResults([]);
-    const plan: TestMode[] = isEmbeddingCandidate(selectedModel)
-      ? ["embeddings"]
-      : ["chat", "responses", "claude", "gemini_generate"];
+    const plan: TestMode[] = isEmbeddingCandidate(activeModel) ? ["embeddings"] : ["chat", "responses", "claude", "gemini_generate"];
     const items: BatchItem[] = [];
     let lastPayload: DebugResult | null = null;
     try {
       for (const mode of plan) {
-        const preset = buildTemplate(mode, selectedModel);
+        const preset = buildTemplate(mode, activeModel);
         const payload = await sendDebugRequest({
           mode,
           path: preset.path,
@@ -320,7 +346,8 @@ export default function DebugGatewayPage() {
       if (lastPayload) {
         setResult(lastPayload);
       }
-      setMessage(`已完成 ${items.length} 项当前模型测试，并返回每项请求结果`);
+      const passed = items.filter((item) => item.ok).length;
+      setMessage(`批量测试完成：${passed}/${items.length} 通过`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "批量测试失败。");
     } finally {
@@ -342,7 +369,7 @@ export default function DebugGatewayPage() {
           if (key.trim() && String(value).trim()) headerLines.push(`-H "${key}: ${String(value)}"`);
         }
       } catch {
-        headerLines.push("# 额外请求头 JSON 无法解析");
+        headerLines.push("# 额外请求头 JSON 格式错误");
       }
     }
     if (method !== "GET") headerLines.push('-H "Content-Type: application/json"');
@@ -355,66 +382,76 @@ export default function DebugGatewayPage() {
   const upstreamDebugInfo = useMemo(() => parseUpstreamDebugInfo(result), [result]);
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-[30px] border border-slate-200/70 bg-white/90 p-8 shadow-sm">
-        <div className="max-w-3xl">
-          <div className="text-xs uppercase tracking-[0.24em] text-slate-400">接口调试</div>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">获取全部模型并逐模型测试</h1>
-          <p className="mt-3 text-sm leading-7 text-slate-500">
-            这里会先载入自定义 API Key，再通过真实网关出口获取模型列表。你可以按模型测试 OpenAI、Claude、Gemini，并查看请求路径、方法、鉴权头、状态码、耗时、JSON 与原始 SSE 文本。
-          </p>
-        </div>
-      </section>
-
+    <div className="space-y-5">
       {(message || error) && (
-        <div className={`rounded-2xl border px-5 py-4 text-sm ${error ? "border-rose-200 bg-rose-50 text-rose-700" : "border-emerald-200 bg-emerald-50 text-emerald-700"}`}>
+        <div
+          className={`rounded-xl border px-4 py-3 text-[13px] ${
+            error
+              ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
+              : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
+          }`}
+        >
           {error || message}
         </div>
       )}
 
-      <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
-        <CardHeader className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+      <Card>
+        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <CardTitle>官方模型清单</CardTitle>
+            <CardTitle>上游模型目录</CardTitle>
             <CardDescription>
-              自动同步上游官方模型（600 秒），每 10 分钟刷新一次；点击任意模型会复制模型 ID，同时选中并套用当前测试类型的模板。
-              {upstreamModels?.generatedAt ? ` 最近同步：${new Date(upstreamModels.generatedAt).toLocaleString()}` : ""}
+              {upstreamModelIds.length} 个模型 · 点击复制并选中
+              {upstreamModels?.generatedAt ? ` · 同步于 ${new Date(upstreamModels.generatedAt).toLocaleTimeString()}` : ""}
             </CardDescription>
           </div>
-          <div className="flex items-center gap-3">
-            <Button variant="outline" onClick={() => mutateUpstreamModels()} disabled={upstreamModelsLoading}>
-              {upstreamModelsLoading ? "刷新中..." : "刷新模型"}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative w-52">
+              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+              <Input
+                value={modelSearch}
+                onChange={(e) => setModelSearch(e.target.value)}
+                placeholder="搜索模型 ID"
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+            <Button variant="outline" size="sm" onClick={() => mutateUpstreamModels()} disabled={upstreamModelsLoading}>
+              <RefreshCw className={upstreamModelsLoading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+              {upstreamModelsLoading ? "刷新中..." : "刷新"}
             </Button>
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
           {upstreamModelsError ? (
-            <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700">
-              读取官方模型清单失败：{upstreamModelsError instanceof Error ? upstreamModelsError.message : String(upstreamModelsError)}
+            <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-xs text-[var(--status-danger-text)]">
+              读取模型目录失败：{upstreamModelsError instanceof Error ? upstreamModelsError.message : String(upstreamModelsError)}
             </div>
           ) : null}
           {upstreamModels?.cached && upstreamModels.warning ? (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-800">
-              实时拉取上游模型失败，当前展示缓存目录（原因：{upstreamModels.warning}）。
+            <div className="rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-2.5 text-xs text-[var(--status-warning-text)]">
+              实时拉取失败，当前为缓存目录（{upstreamModels.warning}）
             </div>
           ) : null}
-          {upstreamModelIds.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">
-              {upstreamModelsLoading ? "正在同步上游官方模型..." : "暂无模型，点击“刷新模型”重试"}
+
+          {filteredUpstreamModels.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-6 text-center text-xs text-[var(--text-tertiary)]">
+              {upstreamModelsLoading ? "正在同步上游模型..." : "暂无匹配模型"}
             </div>
           ) : (
-            <div className="max-h-[24rem] space-y-2 overflow-y-auto pr-1">
-              {upstreamModelIds.map((modelId) => {
-                const active = selectedModel === modelId;
+            <div className="grid max-h-52 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+              {filteredUpstreamModels.map((modelId) => {
+                const active = activeModel === modelId;
                 return (
                   <button
                     key={modelId}
                     type="button"
-                    onClick={() => { void selectAndCopyModel(modelId); }}
-                    className={`w-full rounded-xl border px-4 py-2.5 text-left font-mono text-sm transition-all ${
+                    onClick={() => {
+                      void selectAndCopyModel(modelId);
+                    }}
+                    title={modelId}
+                    className={`cursor-pointer truncate rounded-lg border px-3 py-2 text-left font-mono text-xs transition-colors ${
                       active
-                        ? "border-sky-300 bg-sky-50 text-slate-900 shadow-sm"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:border-sky-200 hover:bg-white"
+                        ? "border-[var(--primary)] bg-[var(--bg-selected)] text-[var(--primary)] font-medium"
+                        : "border-[var(--border)] bg-[var(--bg-muted)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
                     }`}
                   >
                     {modelId}
@@ -426,67 +463,97 @@ export default function DebugGatewayPage() {
         </CardContent>
       </Card>
 
-      <section className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
-        <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
+      <section className="grid items-start gap-5 xl:grid-cols-[1fr_1fr]">
+        <Card>
           <CardHeader>
-            <CardTitle>请求参数</CardTitle>
-            <CardDescription>先选自定义 API Key，再获取模型列表，然后按模型测试不同协议。</CardDescription>
+            <CardTitle>请求构建</CardTitle>
+            <CardDescription className="font-mono">
+              {gatewayBaseURL}
+              {path}
+            </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto]">
-              <label className="space-y-2 block">
-                <span className="text-sm text-slate-500">从自定义 API Key 列表载入</span>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">自定义 API Key</span>
                 <Select value={selectedMasterKeyId} onChange={(e) => setSelectedMasterKeyId(e.target.value)}>
                   <option value="">手动输入</option>
                   {masterKeys.map((item) => (
-                    <option key={item.id} value={String(item.id)}>{item.name} · {item.maskedKey} · {item.status}</option>
+                    <option key={item.id} value={String(item.id)}>
+                      {item.name} · {item.maskedKey}
+                    </option>
                   ))}
                 </Select>
               </label>
-              <label className="space-y-2 block">
-                <span className="text-sm text-slate-500">Token</span>
-                <Input value={token} onChange={(e) => setToken(e.target.value)} placeholder="在这里粘贴自定义 API Key" />
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">Token</span>
+                <Input value={token} onChange={(e) => setToken(e.target.value)} placeholder="粘贴 API Key" />
               </label>
-              <div className="flex items-end gap-3">
-                <Button variant="outline" onClick={loadMasterKey} disabled={loadingToken || !selectedMasterKeyId}>{loadingToken ? "载入中..." : "载入 API Key"}</Button>
+              <div className="flex items-end">
+                <Button variant="outline" onClick={loadMasterKey} disabled={loadingToken || !selectedMasterKeyId}>
+                  {loadingToken ? "载入中..." : "载入"}
+                </Button>
               </div>
             </div>
 
-            {masterKeysError ? <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">读取自定义 API Key 列表失败，只能手动输入 token。</div> : null}
+            {masterKeysError ? (
+              <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3.5 py-2.5 text-xs text-[var(--status-danger-text)]">
+                读取 API Key 列表失败，请手动输入 Token。
+              </div>
+            ) : null}
 
-            <div className="grid gap-4 md:grid-cols-[1fr_1fr_auto]">
-              <label className="space-y-2 block">
-                <span className="text-sm text-slate-500">模型列表</span>
-                <Select value={selectedModel} onChange={(e) => { setSelectedModel(e.target.value); applyRecommendedTemplate(testMode, e.target.value); }}>
-                  <option value="">请先获取模型列表</option>
+            <div className="grid gap-3 md:grid-cols-[1fr_1fr_auto]">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">模型</span>
+                <Select
+                  value={activeModel}
+                  onChange={(e) => {
+                    setSelectedModel(e.target.value);
+                    applyRecommendedTemplate(testMode, e.target.value);
+                  }}
+                >
+                  <option value="">选择模型</option>
                   {modelOptions.map((model, index) => (
-                    <option key={`${model}-${index}`} value={model}>{model}</option>
+                    <option key={`${model}-${index}`} value={model}>
+                      {model}
+                    </option>
                   ))}
                 </Select>
               </label>
-              <label className="space-y-2 block">
-                <span className="text-sm text-slate-500">测试类型</span>
-                <Select value={testMode} onChange={(e) => { const nextMode = e.target.value as TestMode; setTestMode(nextMode); applyRecommendedTemplate(nextMode, selectedModel); }}>
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">协议模板</span>
+                <Select
+                  value={testMode}
+                  onChange={(e) => {
+                    const nextMode = e.target.value as TestMode;
+                    setTestMode(nextMode);
+                    applyRecommendedTemplate(nextMode, activeModel);
+                  }}
+                >
                   {Object.entries(modeLabels).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
                   ))}
                 </Select>
               </label>
-              <div className="flex items-end gap-3">
-                <Button variant="outline" onClick={loadModels} disabled={loadingModels || !token.trim()}>{loadingModels ? "获取中..." : "获取模型列表"}</Button>
+              <div className="flex items-end">
+                <Button variant="outline" onClick={loadModels} disabled={loadingModels || !token.trim()}>
+                  {loadingModels ? "拉取中..." : "拉取列表"}
+                </Button>
               </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="space-y-2 block">
-                <span className="text-sm text-slate-500">请求方法</span>
-                <Select value={method} onChange={(e) => setMethod(e.target.value as "GET" | "POST") }>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <label className="block space-y-1.5">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">方法</span>
+                <Select value={method} onChange={(e) => setMethod(e.target.value as "GET" | "POST")}>
                   <option value="GET">GET</option>
                   <option value="POST">POST</option>
                 </Select>
               </label>
-              <label className="space-y-2 block">
-                <span className="text-sm text-slate-500">鉴权头类型</span>
+              <label className="block space-y-1.5 sm:col-span-2">
+                <span className="text-xs font-medium text-[var(--text-secondary)]">鉴权头</span>
                 <Select value={tokenHeader} onChange={(e) => setTokenHeader(e.target.value as TokenHeader)}>
                   <option value="authorization">Authorization: Bearer</option>
                   <option value="x-api-key">x-api-key</option>
@@ -495,154 +562,185 @@ export default function DebugGatewayPage() {
               </label>
             </div>
 
-            <label className="space-y-2 block">
-              <span className="text-sm text-slate-500">绝对网关出口</span>
-              <Input value={`${gatewayBaseURL}${path}`} disabled />
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">接口路径</span>
+              <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/v1/chat/completions" className="font-mono text-xs" />
             </label>
 
-            <label className="space-y-2 block">
-              <span className="text-sm text-slate-500">接口路径</span>
-              <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/v1/chat/completions" />
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">额外请求头（JSON）</span>
+              <Textarea
+                value={extraHeadersText}
+                onChange={(e) => setExtraHeadersText(e.target.value)}
+                className="min-h-18 font-mono text-xs"
+                placeholder='{"anthropic-version":"2023-06-01"}'
+              />
             </label>
 
-            <label className="space-y-2 block">
-              <span className="text-sm text-slate-500">额外请求头（JSON）</span>
-              <Textarea value={extraHeadersText} onChange={(e) => setExtraHeadersText(e.target.value)} className="h-28 font-mono text-xs" placeholder='{"anthropic-version":"2023-06-01"}' />
+            <label className="block space-y-1.5">
+              <span className="text-xs font-medium text-[var(--text-secondary)]">请求体</span>
+              <Textarea
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                className="min-h-48 font-mono text-xs"
+                placeholder='{"model":"gpt-4o","messages":[...]}'
+              />
             </label>
 
-            <label className="space-y-2 block">
-              <span className="text-sm text-slate-500">请求体</span>
-              <Textarea value={body} onChange={(e) => setBody(e.target.value)} className="h-72 font-mono text-xs" placeholder='{"model":"gpt-4o","messages":[...]}' />
-            </label>
-
-            <div className="flex flex-wrap gap-3">
-              <Button onClick={sendRequest} disabled={sending || !token.trim()}>{sending ? "请求中..." : "发送调试请求"}</Button>
-              <Button variant="outline" onClick={runBatchTest} disabled={sending || !token.trim() || !selectedModel}>一键测试当前模型</Button>
-              <Button variant="outline" onClick={copyCurlPreview}>{"复制 curl"}</Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={sendRequest} disabled={sending || !token.trim()}>
+                <Play className="h-3.5 w-3.5" />
+                {sending ? "请求中..." : "发送请求"}
+              </Button>
+              <Button variant="outline" onClick={runBatchTest} disabled={sending || !token.trim() || !activeModel}>
+                <Zap className="h-3.5 w-3.5" />
+                一键测试当前模型
+              </Button>
+              <Button variant="outline" onClick={copyCurlPreview}>
+                <Copy className="h-3.5 w-3.5" />
+                复制 curl
+              </Button>
             </div>
           </CardContent>
         </Card>
 
-        <div className="space-y-6">
-          <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
+        <div className="space-y-5">
+          <Card>
             <CardHeader>
               <CardTitle>curl 预览</CardTitle>
-              <CardDescription>这个命令与当前表单内容完全一致，已使用真实绝对地址。</CardDescription>
+              <CardAction>
+                <Button variant="ghost" size="xs" onClick={copyCurlPreview}>
+                  <Copy className="h-3 w-3" />
+                  复制
+                </Button>
+              </CardAction>
             </CardHeader>
             <CardContent>
-              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">{curlPreview}</pre>
+              <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-primary)]">
+                {curlPreview}
+              </pre>
             </CardContent>
           </Card>
 
-          <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
-            <CardHeader>
-              <CardTitle>当前模型批量测试结果</CardTitle>
-              <CardDescription>Chat 模型会跑 chat / responses / claude / gemini；embedding 候选模型会跑 embeddings。</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {batchResults.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center text-sm text-slate-500">执行“一键测试当前模型”后，这里会显示每项请求是否成功，以及每项请求返回的详细结果。</div>
-              ) : (
-                <div className="space-y-4">
-                  {batchResults.map((item, index) => (
-                    <div key={`${item.mode}-${index}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="font-medium text-slate-900">{item.label}</div>
-                        <Badge variant={item.ok ? "default" : "destructive"}>{item.ok ? "成功" : "失败"}</Badge>
-                      </div>
-                      <div className="mt-2 grid gap-2 md:grid-cols-2 xl:grid-cols-4 text-xs text-slate-500">
-                        <div>HTTP {item.status} {item.statusText}</div>
-                        <div>耗时 {item.durationMs} ms</div>
-                        <div>返回类型 {item.contentType || "(空)"}</div>
-                        <div>上游 Key {item.upstream?.keyName || "-"}</div>
-                      </div>
-                      {item.upstream && (item.upstream.keyName || item.upstream.keyChain || item.upstream.lastError || item.upstream.operation) ? (
-                        <div className="mt-3 rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-slate-700">
-                          <div>上游操作：<span className="font-mono">{item.upstream.operation || "-"}</span></div>
-                          <div className="mt-1">切换链路：<span className="font-mono break-all">{item.upstream.keyChain || "-"}</span></div>
-                          <div className="mt-1">尝试次数：{item.upstream.attempts} · 是否切换：{item.upstream.switched === "true" ? "是" : "否"}</div>
-                          <div className="mt-1">最近失败原因：{item.upstream.lastError || "无"}</div>
-                        </div>
-                      ) : null}
-                      {item.error ? <div className="mt-3 text-xs text-rose-600">错误说明：{item.error}</div> : null}
-                      <details className="mt-3">
-                        <summary className="cursor-pointer text-xs text-sky-600">展开查看该请求返回内容</summary>
-                        <div className="mt-3 space-y-3">
-                          <div>
-                            <div className="mb-1 text-xs text-slate-500">响应头</div>
-                            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-slate-200 bg-white p-3 text-[11px] text-slate-700">{formatJSON(item.headers)}</pre>
-                          </div>
-                          <div>
-                            <div className="mb-1 text-xs text-slate-500">JSON 视图</div>
-                            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-slate-200 bg-white p-3 text-[11px] text-slate-700">{item.bodyJson ? formatJSON(item.bodyJson) : "不是 JSON，请看原始文本。"}</pre>
-                          </div>
-                          <div>
-                            <div className="mb-1 text-xs text-slate-500">原始文本 / SSE</div>
-                            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border border-slate-200 bg-white p-3 text-[11px] text-slate-700">{item.bodyText || "(空)"}</pre>
-                          </div>
-                        </div>
-                      </details>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
+          <Card>
             <CardHeader>
               <CardTitle>响应结果</CardTitle>
-              <CardDescription>方便同时查看状态码、头信息、JSON 和原始 SSE 文本。</CardDescription>
+              {result ? (
+                <CardAction>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs text-[var(--text-secondary)] tabular-nums">{result.durationMs} ms</span>
+                    <Badge variant={result.ok ? "default" : "destructive"}>
+                      {result.status} {result.ok ? "OK" : "FAIL"}
+                    </Badge>
+                  </div>
+                </CardAction>
+              ) : null}
             </CardHeader>
             <CardContent>
               {!result ? (
-                <div className="rounded-xl border border-dashed border-slate-200 px-4 py-10 text-center text-sm text-slate-500">发送请求后，这里会显示结果。</div>
+                <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-xs text-[var(--text-tertiary)]">
+                  发送请求后显示响应详情
+                </div>
               ) : (
-                <div className="space-y-4">
-                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                    <Stat label="绝对 URL" value={`${gatewayBaseURL}${path}`} />
-                    <Stat label="请求方法" value={method} />
-                    <Stat label="鉴权头" value={tokenHeader} />
-                    <Stat label="状态" value={`${result.status} ${result.statusText}`} />
-                    <Stat label="耗时" value={`${result.durationMs} ms`} />
-                    <Stat label="返回类型" value={result.contentType || "(空)"} />
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <div className="text-xs uppercase tracking-[0.2em] text-slate-400">是否成功</div>
-                      <div className="mt-2"><Badge variant={result.ok ? "default" : "destructive"}>{result.ok ? "成功" : "失败"}</Badge></div>
-                    </div>
-                  </div>
-
-                  {upstreamDebugInfo && (upstreamDebugInfo.keyName || upstreamDebugInfo.keyChain || upstreamDebugInfo.lastError || upstreamDebugInfo.operation) ? (
-                    <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm text-slate-700">
-                      <div className="mb-2 text-xs uppercase tracking-[0.2em] text-sky-600">上游诊断</div>
-                      <div className="grid gap-3 md:grid-cols-2">
-                        <div>上游操作：<span className="font-mono">{upstreamDebugInfo.operation || "-"}</span></div>
-                        <div>最终上游 Key：<span className="font-medium text-slate-900">{upstreamDebugInfo.keyName || "-"}</span></div>
-                        <div>尝试次数：<span className="font-mono">{upstreamDebugInfo.attempts}</span></div>
-                        <div>是否切换：{upstreamDebugInfo.switched === "true" ? "是" : "否"}</div>
-                        <div className="md:col-span-2 break-all">切换链路：<span className="font-mono text-xs">{upstreamDebugInfo.keyChain || "-"}</span></div>
-                        <div className="md:col-span-2 break-all">最近失败原因：{upstreamDebugInfo.lastError || "无"}</div>
+                <div className="space-y-3.5">
+                  {upstreamDebugInfo &&
+                  (upstreamDebugInfo.keyName || upstreamDebugInfo.keyChain || upstreamDebugInfo.lastError || upstreamDebugInfo.operation) ? (
+                    <div className="grid gap-2 rounded-lg border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] p-3 text-xs sm:grid-cols-2">
+                      <div>
+                        上游 Key：<span className="font-medium text-[var(--text-primary)]">{upstreamDebugInfo.keyName || "-"}</span>
                       </div>
+                      <div>
+                        尝试：<span className="font-mono">{upstreamDebugInfo.attempts}</span> · 切换：
+                        {upstreamDebugInfo.switched === "true" ? "是" : "否"}
+                      </div>
+                      {upstreamDebugInfo.keyChain ? (
+                        <div className="sm:col-span-2 break-all">
+                          链路：<span className="font-mono">{upstreamDebugInfo.keyChain}</span>
+                        </div>
+                      ) : null}
+                      {upstreamDebugInfo.lastError ? (
+                        <div className="sm:col-span-2 break-all text-[var(--status-danger-text)]">
+                          最近错误：{upstreamDebugInfo.lastError}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
 
-                  <div>
-                    <div className="mb-2 text-sm text-slate-500">响应头</div>
-                    <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">{formatJSON(result.headers)}</pre>
+                  <div className="inline-flex items-center gap-1 rounded-lg bg-[var(--seg-track)] p-1">
+                    {([
+                      ["json", "JSON"],
+                      ["raw", "原始文本 / SSE"],
+                      ["headers", "响应头"],
+                    ] as const).map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setResponseTab(key)}
+                        className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                          responseTab === key
+                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                            : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
                   </div>
-                  <div>
-                    <div className="mb-2 text-sm text-slate-500">JSON 视图</div>
-                    <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">{result.bodyJson ? formatJSON(result.bodyJson) : "不是 JSON，请看下方原始文本。"}</pre>
-                  </div>
-                  <div>
-                    <div className="mb-2 text-sm text-slate-500">原始文本 / SSE</div>
-                    <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-700">{result.bodyText || "(空)"}</pre>
-                  </div>
-                  {result.error ? <div className="text-sm text-rose-600">错误说明：{result.error}</div> : null}
+
+                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3.5 font-mono text-xs text-[var(--text-primary)]">
+                    {responseTab === "json"
+                      ? result.bodyJson
+                        ? formatJSON(result.bodyJson)
+                        : "非 JSON 响应，请切换到原始文本视图。"
+                      : responseTab === "raw"
+                        ? result.bodyText || "(空)"
+                        : formatJSON(result.headers)}
+                  </pre>
+
+                  {result.error ? <div className="text-xs text-[var(--status-danger-text)]">{result.error}</div> : null}
                 </div>
               )}
             </CardContent>
           </Card>
+
+          {batchResults.length > 0 ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>批量测试结果</CardTitle>
+                <CardDescription>
+                  {batchResults.filter((item) => item.ok).length}/{batchResults.length} 项通过
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2.5">
+                {batchResults.map((item, index) => (
+                  <div key={`${item.mode}-${index}`} className="rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-medium text-[var(--text-primary)]">{item.label}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[var(--text-tertiary)] tabular-nums">
+                          HTTP {item.status} · {item.durationMs} ms
+                        </span>
+                        <Badge variant={item.ok ? "default" : "destructive"}>{item.ok ? "通过" : "失败"}</Badge>
+                      </div>
+                    </div>
+                    {item.upstream?.keyName ? (
+                      <div className="mt-1.5 text-[var(--text-secondary)]">
+                        上游 Key：{item.upstream.keyName}
+                        {item.upstream.lastError ? ` · ${item.upstream.lastError}` : ""}
+                      </div>
+                    ) : null}
+                    {item.error ? <div className="mt-1.5 text-[var(--status-danger-text)]">{item.error}</div> : null}
+                    <details className="mt-2">
+                      <summary className="cursor-pointer text-[var(--primary)]">查看返回内容</summary>
+                      <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md border border-[var(--border)] bg-[var(--code-bg)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
+                        {item.bodyJson ? formatJSON(item.bodyJson) : item.bodyText || "(空)"}
+                      </pre>
+                    </details>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          ) : null}
         </div>
       </section>
     </div>
@@ -660,7 +758,7 @@ function buildTemplate(mode: TestMode, model: string) {
         path: "/v1/chat/completions",
         tokenHeader: "authorization" as TokenHeader,
         extraHeadersText: "",
-        body: JSON.stringify({ model: selectedModel, messages: [{ role: "user", content: "你好，请简单介绍一下这个模型。" }], stream: false }, null, 2),
+        body: JSON.stringify({ model: selectedModel, messages: [{ role: "user", content: "Hello" }], stream: false }, null, 2),
       };
     case "responses":
       return {
@@ -668,7 +766,7 @@ function buildTemplate(mode: TestMode, model: string) {
         path: "/v1/responses",
         tokenHeader: "authorization" as TokenHeader,
         extraHeadersText: "",
-        body: JSON.stringify({ model: selectedModel, input: "写一个 Go hello world", stream: false }, null, 2),
+        body: JSON.stringify({ model: selectedModel, input: "Write a Go hello world", stream: false }, null, 2),
       };
     case "embeddings":
       return {
@@ -684,7 +782,7 @@ function buildTemplate(mode: TestMode, model: string) {
         path: "/anthropic/v1/messages",
         tokenHeader: "x-api-key" as TokenHeader,
         extraHeadersText: JSON.stringify({ "anthropic-version": "2023-06-01" }, null, 2),
-        body: JSON.stringify({ model: selectedModel, max_tokens: 256, stream: false, messages: [{ role: "user", content: "你好" }] }, null, 2),
+        body: JSON.stringify({ model: selectedModel, max_tokens: 256, stream: false, messages: [{ role: "user", content: "Hello" }] }, null, 2),
       };
     case "gemini_generate":
       return {
@@ -692,7 +790,7 @@ function buildTemplate(mode: TestMode, model: string) {
         path: `/v1beta/models/${encodeURIComponent(selectedModel)}:generateContent`,
         tokenHeader: "x-goog-api-key" as TokenHeader,
         extraHeadersText: "",
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "你好" }] }] }, null, 2),
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Hello" }] }] }, null, 2),
       };
     case "gemini_stream":
       return {
@@ -700,7 +798,7 @@ function buildTemplate(mode: TestMode, model: string) {
         path: `/v1beta/models/${encodeURIComponent(selectedModel)}:streamGenerateContent?alt=sse`,
         tokenHeader: "x-goog-api-key" as TokenHeader,
         extraHeadersText: "",
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "请流式回复一句话" }] }] }, null, 2),
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Reply in one sentence." }] }] }, null, 2),
       };
   }
 }
@@ -708,15 +806,6 @@ function buildTemplate(mode: TestMode, model: string) {
 function isEmbeddingCandidate(model: string) {
   const lower = model.toLowerCase();
   return lower.includes("embed") || lower.includes("embedding") || lower.includes("e5") || lower.includes("bge") || lower.includes("rerank");
-}
-
-function Stat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-      <div className="text-xs uppercase tracking-[0.2em] text-slate-400">{label}</div>
-      <div className="mt-2 break-all font-mono text-sm text-slate-800">{value}</div>
-    </div>
-  );
 }
 
 function formatJSON(value: unknown) {

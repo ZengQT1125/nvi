@@ -3,7 +3,8 @@
 import useSWR from "swr";
 
 import { MetricCard } from "@/components/dashboard/visuals";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const fetcher = async (url: string) => {
   const res = await fetch(url, { cache: "no-store" });
@@ -55,119 +56,163 @@ export default function LogsPage() {
   const { data: runtimeData, error } = useSWR<UpstreamRuntimeSnapshot>("/api/upstream/runtime", fetcher, { refreshInterval: 5000 });
 
   return (
-    <div className="space-y-6 text-slate-900">
-      <section className="rounded-[30px] border border-slate-200/70 bg-[radial-gradient(circle_at_top_left,rgba(186,230,253,0.7),transparent_28%),linear-gradient(180deg,rgba(255,255,255,0.96),rgba(248,250,252,0.94))] p-8 shadow-sm">
-        <div className="flex flex-col gap-6 xl:flex-row xl:items-end xl:justify-between">
-          <div>
-            <div className="text-xs uppercase tracking-[0.24em] text-slate-400">调用日志</div>
-            <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 md:text-4xl">上游池实时状态与最近转发记录</h1>
-            <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-500">
-              这里只读取网关内存里的实时快照，不会额外请求 NVIDIA 官方 API；每条记录来自网关实际转发上游时的尝试结果，页面每 5 秒自动刷新。
-            </p>
-          </div>
-          <div className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-600">
-            更新时间：{runtimeData?.generatedAt ? new Date(runtimeData.generatedAt).toLocaleString() : "等待数据"}
-          </div>
-        </div>
-      </section>
-
+    <div className="space-y-5">
       {error ? (
-        <div className="rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-sm text-rose-700">
+        <div className="rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
           读取调用日志失败：{error instanceof Error ? error.message : String(error)}
         </div>
       ) : null}
+
       {!runtimeData && !error ? (
-        <div className="rounded-2xl border border-slate-200 bg-white px-5 py-12 text-center text-sm text-slate-500">正在读取上游池实时状态...</div>
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-12 text-center text-sm text-[var(--text-tertiary)]">
+          正在加载运行快照...
+        </div>
       ) : null}
 
       {runtimeData ? (
-        <Card className="border border-slate-200/70 bg-white/90 shadow-sm">
-          <CardHeader>
-            <CardTitle>上游池实时状态</CardTitle>
-            <CardDescription>只读取网关内存里的实时快照，不会额外请求 NVIDIA 官方 API。</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-              <MetricCard label="总上游 Key" value={`${runtimeData.summary.totalKeys}`} tone="neutral" />
-              <MetricCard label="可用 Key" value={`${runtimeData.summary.activeKeys}`} tone="success" />
-              <MetricCard label="冷却中" value={`${runtimeData.summary.coolingKeys}`} tone={runtimeData.summary.coolingKeys > 0 ? "warning" : "neutral"} />
-              <MetricCard label="已隔离" value={`${runtimeData.summary.deadKeys}`} tone={runtimeData.summary.deadKeys > 0 ? "warning" : "neutral"} />
-              <MetricCard label="调度池" value={`${runtimeData.summary.schedulerStats?.active ?? 0}`} delta={`冷却 ${runtimeData.summary.schedulerStats?.cooling ?? 0} / 隔离 ${runtimeData.summary.schedulerStats?.dead ?? 0}`} tone="accent" />
-            </div>
+        <>
+          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <MetricCard label="上游 Key 总数" value={`${runtimeData.summary.totalKeys}`} tone="neutral" />
+            <MetricCard label="可用" value={`${runtimeData.summary.activeKeys}`} tone="success" />
+            <MetricCard
+              label="冷却中"
+              value={`${runtimeData.summary.coolingKeys}`}
+              tone={runtimeData.summary.coolingKeys > 0 ? "warning" : "neutral"}
+            />
+            <MetricCard
+              label="已隔离"
+              value={`${runtimeData.summary.deadKeys}`}
+              tone={runtimeData.summary.deadKeys > 0 ? "danger" : "neutral"}
+            />
+            <MetricCard
+              label="调度池活跃"
+              value={`${runtimeData.summary.schedulerStats?.active ?? 0}`}
+              delta={`冷却 ${runtimeData.summary.schedulerStats?.cooling ?? 0} · 隔离 ${runtimeData.summary.schedulerStats?.dead ?? 0}`}
+              tone="accent"
+            />
+          </section>
 
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700">
-              <div className="mb-2 text-xs uppercase tracking-[0.2em] text-slate-400">最近一次上游事件</div>
-              {runtimeData.lastEvent ? (
-                <div className="space-y-3">
-                  <div>时间：{new Date(runtimeData.lastEvent.at).toLocaleString()}</div>
+          {runtimeData.lastEvent ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>最近一次上游事件</CardTitle>
+                <CardDescription className="font-mono">{new Date(runtimeData.lastEvent.at).toLocaleString()}</CardDescription>
+                <CardAction>
+                  <Badge variant={runtimeData.lastEvent.success ? "default" : "destructive"}>
+                    {runtimeData.lastEvent.success ? "成功" : "失败"}
+                    {runtimeData.lastEvent.httpStatus ? ` · ${runtimeData.lastEvent.httpStatus}` : ""}
+                  </Badge>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
                   <div>
-                    操作：<span className="font-medium text-slate-900">{runtimeData.lastEvent.operationLabel || runtimeData.lastEvent.operation}</span>
-                    <span className="ml-2 font-mono text-xs text-slate-500">{runtimeData.lastEvent.operation}</span>
-                  </div>
-                  <div>推理强度：<span className="font-medium text-slate-900">{runtimeData.lastEvent.reasoningEffort || "-"}</span></div>
-                  <div>
-                    延时：{formatLatency(runtimeData.lastEvent.durationMs)}
-                    {runtimeData.lastEvent.firstByteMs ? ` · 首字延迟 ${formatLatency(runtimeData.lastEvent.firstByteMs)}` : ""}
-                  </div>
-                  <div>上游 Key：<span className="font-medium text-slate-900">{runtimeData.lastEvent.upstreamKeyName || "（还未选中任何 NVIDIA 官方 Key）"}</span></div>
-                  <div>结果：{runtimeData.lastEvent.success ? "成功" : "失败"}{runtimeData.lastEvent.httpStatus ? ` / HTTP ${runtimeData.lastEvent.httpStatus}` : ""}</div>
-                  {runtimeData.lastEvent.detail ? <div className="break-all text-slate-600">摘要：{runtimeData.lastEvent.detail}</div> : null}
-                  {runtimeData.lastEvent.rawDetail ? (
-                    <div className="rounded-xl border border-slate-200 bg-white p-3">
-                      <div className="text-xs uppercase tracking-[0.2em] text-slate-400">真实上游细节 / 原始证据</div>
-                      <pre className="mt-2 whitespace-pre-wrap break-all font-mono text-xs text-slate-700">{runtimeData.lastEvent.rawDetail}</pre>
+                    <div className="text-[var(--text-tertiary)]">操作</div>
+                    <div className="mt-1 font-medium text-[var(--text-primary)]">
+                      {runtimeData.lastEvent.operationLabel || runtimeData.lastEvent.operation}
                     </div>
-                  ) : (
-                    <div className="rounded-xl border border-dashed border-slate-200 bg-white p-3 text-xs text-slate-500">这条记录没有可展示的官方原始返回。</div>
-                  )}
+                  </div>
+                  <div>
+                    <div className="text-[var(--text-tertiary)]">上游 Key</div>
+                    <div className="mt-1 font-medium text-[var(--text-primary)]">{runtimeData.lastEvent.upstreamKeyName || "-"}</div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--text-tertiary)]">推理强度</div>
+                    <div className="mt-1 font-mono text-[var(--text-primary)]">{runtimeData.lastEvent.reasoningEffort || "-"}</div>
+                  </div>
+                  <div>
+                    <div className="text-[var(--text-tertiary)]">延时</div>
+                    <div className="mt-1 font-mono text-[var(--text-primary)] tabular-nums">
+                      {formatLatency(runtimeData.lastEvent.durationMs)}
+                      {runtimeData.lastEvent.firstByteMs ? ` / TTFT ${formatLatency(runtimeData.lastEvent.firstByteMs)}` : ""}
+                    </div>
+                  </div>
+                </div>
+
+                {runtimeData.lastEvent.detail ? (
+                  <div className="break-all text-xs text-[var(--text-secondary)]">{runtimeData.lastEvent.detail}</div>
+                ) : null}
+
+                {runtimeData.lastEvent.rawDetail ? (
+                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-primary)]">
+                    {runtimeData.lastEvent.rawDetail}
+                  </pre>
+                ) : null}
+              </CardContent>
+            </Card>
+          ) : null}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>转发记录</CardTitle>
+              <CardDescription>每 5 秒自动刷新 · 共 {runtimeData.recentEvents.length} 条</CardDescription>
+              <CardAction>
+                <span className="font-mono text-[11px] text-[var(--text-tertiary)]">
+                  {new Date(runtimeData.generatedAt).toLocaleTimeString()}
+                </span>
+              </CardAction>
+            </CardHeader>
+            <CardContent>
+              {runtimeData.recentEvents.length === 0 ? (
+                <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+                  暂无上游调用记录
                 </div>
               ) : (
-                <div className="text-slate-500">暂时还没有上游运行事件。</div>
-              )}
-            </div>
-
-            {runtimeData.recentEvents.length > 0 ? (
-              <div className="max-h-[32rem] overflow-y-auto rounded-2xl border border-slate-200 bg-white">
-                <table className="min-w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 text-left text-slate-400">
-                      <th className="px-3 py-3">时间</th>
-                      <th className="px-3 py-3">操作</th>
-                      <th className="px-3 py-3">模型</th>
-                      <th className="px-3 py-3">推理强度</th>
-                      <th className="px-3 py-3">结果</th>
-                      <th className="px-3 py-3">延时</th>
-                      <th className="px-3 py-3">上游 Key</th>
-                      <th className="px-3 py-3">真实细节</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {[...runtimeData.recentEvents].reverse().map((event, index) => (
-                      <tr key={`${event.at}-${event.operation}-${index}`} className="border-b border-slate-100 align-top text-slate-700">
-                        <td className="px-2 py-2.5 whitespace-nowrap">{new Date(event.at).toLocaleTimeString()}</td>
-                        <td className="px-2 py-2.5">
-                          <div className="text-xs font-medium text-slate-900">{event.operationLabel || event.operation}</div>
-                          <div className="font-mono text-[10px] text-slate-500">{event.operation}</div>
-                        </td>
-                        <td className="px-2 py-2.5 font-mono text-xs break-all">{event.model || "-"}</td>
-                        <td className="px-2 py-2.5">
-                          <span className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 font-mono text-[11px] text-slate-700">{event.reasoningEffort || "-"}</span>
-                        </td>
-                        <td className="px-2 py-2.5">{event.success ? "成功" : "失败"}{event.httpStatus ? ` · ${event.httpStatus}` : ""}</td>
-                        <td className="px-2 py-2.5 whitespace-nowrap">
-                          <div className="text-xs font-medium text-slate-900">{formatLatency(event.durationMs)}</div>
-                          {event.firstByteMs ? <div className="text-[11px] text-slate-500">首字延迟 {formatLatency(event.firstByteMs)}</div> : null}
-                        </td>
-                        <td className="px-2 py-2.5">{event.upstreamKeyName || "-"}</td>
-                        <td className="px-2 py-2.5 max-w-xl whitespace-pre-wrap break-all">{event.rawDetail || event.detail || "-"}</td>
+                <div className="max-h-[34rem] overflow-auto rounded-lg border border-[var(--border)]">
+                  <table className="min-w-full border-collapse text-xs">
+                    <thead className="sticky top-0 z-10 bg-[var(--bg-muted)] text-left text-[var(--text-secondary)]">
+                      <tr className="border-b border-[var(--border)]">
+                        <th className="px-3 py-2.5 font-medium">时间</th>
+                        <th className="px-3 py-2.5 font-medium">操作</th>
+                        <th className="px-3 py-2.5 font-medium">模型</th>
+                        <th className="px-3 py-2.5 font-medium">推理强度</th>
+                        <th className="px-3 py-2.5 font-medium">结果</th>
+                        <th className="px-3 py-2.5 font-medium">延时</th>
+                        <th className="px-3 py-2.5 font-medium">上游 Key</th>
+                        <th className="px-3 py-2.5 font-medium">上游返回</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--border)] bg-[var(--bg-surface)]">
+                      {[...runtimeData.recentEvents].reverse().map((event, index) => (
+                        <tr key={`${event.at}-${event.operation}-${index}`} className="align-top transition-colors hover:bg-[var(--bg-hover)]">
+                          <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[var(--text-secondary)] tabular-nums">
+                            {new Date(event.at).toLocaleTimeString()}
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <div className="font-medium text-[var(--text-primary)]">{event.operationLabel || event.operation}</div>
+                            <div className="font-mono text-[10px] text-[var(--text-tertiary)]">{event.operation}</div>
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-[var(--text-primary)] break-all">{event.model || "-"}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <span className="inline-flex rounded border border-[var(--border)] bg-[var(--bg-muted)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                              {event.reasoningEffort || "-"}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap">
+                            <Badge variant={event.success ? "default" : "destructive"}>
+                              {event.success ? "成功" : "失败"}
+                              {event.httpStatus ? ` ${event.httpStatus}` : ""}
+                            </Badge>
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums">
+                            <div className="text-[var(--text-primary)]">{formatLatency(event.durationMs)}</div>
+                            {event.firstByteMs ? (
+                              <div className="text-[10px] text-[var(--text-tertiary)]">TTFT {formatLatency(event.firstByteMs)}</div>
+                            ) : null}
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap text-[var(--text-secondary)]">{event.upstreamKeyName || "-"}</td>
+                          <td className="max-w-md px-3 py-2.5 whitespace-pre-wrap break-all font-mono text-[11px] text-[var(--text-secondary)]">
+                            {event.rawDetail || event.detail || "-"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </>
       ) : null}
     </div>
   );

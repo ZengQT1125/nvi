@@ -1,19 +1,56 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  BarChart3,
+  Cpu,
+  KeyRound,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Moon,
+  ScrollText,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sun,
+  Terminal,
+  X,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+const THEME_STORAGE_KEY = "app-shell-theme";
+const THEME_EVENT = "app-shell-theme-change";
+
+function subscribeTheme(callback: () => void) {
+  window.addEventListener(THEME_EVENT, callback);
+  window.addEventListener("storage", callback);
+  return () => {
+    window.removeEventListener(THEME_EVENT, callback);
+    window.removeEventListener("storage", callback);
+  };
+}
+
+function getThemeSnapshot(): "light" | "dark" {
+  const attr = document.documentElement.getAttribute("data-theme");
+  if (attr === "dark" || attr === "light") return attr;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+function getServerThemeSnapshot(): "light" | "dark" {
+  return "light";
+}
+
 const navItems = [
-  ["\u603b\u89c8", "/admin"],
-  ["API \u5bc6\u94a5", "/admin/keys"],
-  ["\u81ea\u5b9a\u4e49 API Key", "/admin/master-keys"],
-  ["系统设置", "/admin/system"],
-  ["用量统计", "/admin/usage"],
-  ["调用日志", "/admin/logs"],
-  ["接口调试", "/admin/debug"],
+  { label: "总览", href: "/admin", icon: LayoutDashboard },
+  { label: "API 密钥", href: "/admin/keys", icon: KeyRound },
+  { label: "自定义 API Key", href: "/admin/master-keys", icon: ShieldCheck },
+  { label: "用量统计", href: "/admin/usage", icon: BarChart3 },
+  { label: "调用日志", href: "/admin/logs", icon: ScrollText },
+  { label: "接口调试", href: "/admin/debug", icon: Terminal },
+  { label: "系统设置", href: "/admin/system", icon: SlidersHorizontal },
 ] as const;
 
 function isActivePath(pathname: string, href: string) {
@@ -23,13 +60,22 @@ function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
+function getPageTitle(pathname: string) {
+  const matched = navItems.find((item) => isActivePath(pathname, item.href));
+  return matched?.label ?? "管理后台";
+}
+
 export default function AdminShell({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
   const pathname = usePathname();
+  const router = useRouter();
   const [version, setVersion] = useState<string | null>(null);
+  const theme = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getServerThemeSnapshot);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -40,80 +86,146 @@ export default function AdminShell({
           setVersion(data.version);
         }
       })
-      .catch(() => {
-        /* 获取失败时保留默认版本号 */
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return (
-    <div className="h-screen overflow-hidden bg-[linear-gradient(180deg,#f8fafc_0%,#eef4ff_40%,#f8fafc_100%)] text-slate-900">
-      <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(circle_at_top_left,rgba(125,211,252,0.18),transparent_26%),radial-gradient(circle_at_bottom_right,rgba(191,219,254,0.22),transparent_28%)]" />
-      <div className="relative flex h-full">
-        <aside className="hidden h-screen w-72 shrink-0 border-r border-slate-200/70 bg-white/70 px-7 py-8 backdrop-blur-xl md:flex md:flex-col md:justify-between md:overflow-hidden">
-          <div className="min-h-0">
-            <div className="mb-10 flex items-center gap-4">
-              <div className="grid h-11 w-11 place-items-center rounded-2xl border border-sky-100 bg-white shadow-[0_20px_60px_-35px_rgba(56,189,248,0.55)]">
-                <div className="h-3 w-3 rounded-full bg-sky-400 shadow-[0_0_18px_rgba(56,189,248,0.8)]" />
-              </div>
-              <div>
-                <h1 className="text-lg font-semibold tracking-wide text-slate-900">NVIDIA API 网关</h1>
-                <p className="mt-1 text-xs tracking-[0.22em] text-slate-500">管理后台</p>
-              </div>
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {}
+    window.dispatchEvent(new Event(THEME_EVENT));
+  };
+
+  const handleLogout = async () => {
+    setLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      router.push("/login");
+      router.refresh();
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const pageTitle = getPageTitle(pathname);
+
+  const sidebarContent = (
+    <div className="flex h-full flex-col justify-between p-4">
+      <div className="min-h-0">
+        <div className="mb-6 flex items-center gap-3 px-2 py-1">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] text-[var(--primary)]">
+            <Cpu className="h-4.5 w-4.5" strokeWidth={1.9} />
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+              NVIDIA API 网关
             </div>
+            <div className="text-[11px] text-[var(--text-tertiary)]">控制台</div>
+          </div>
+        </div>
 
-            <nav className="space-y-2 text-sm">
-              {navItems.map(([label, href]) => {
-                const active = isActivePath(pathname, href);
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    className={cn(
-                      "group flex items-center justify-between rounded-2xl border px-4 py-3 transition-all",
-                      active
-                        ? "border-sky-200 bg-sky-50 text-slate-900 shadow-sm"
-                        : "border-transparent text-slate-600 hover:border-slate-200 hover:bg-white hover:text-slate-900 hover:shadow-sm",
-                    )}
-                  >
-                    <span className={cn("font-medium", active ? "text-slate-900" : undefined)}>{label}</span>
-                    <span className={cn("text-[11px] transition", active ? "text-sky-600" : "text-slate-400 group-hover:text-sky-500")}>
-                      {active ? "当前" : "进入"}
-                    </span>
-                  </Link>
-                );
-              })}
-            </nav>
+        <nav className="space-y-1">
+          {navItems.map(({ label, href, icon: Icon }) => {
+            const active = isActivePath(pathname, href);
+            return (
+              <Link
+                key={href}
+                href={href}
+                onClick={() => setMobileOpen(false)}
+                className={cn(
+                  "flex h-9 items-center gap-2.5 rounded-lg px-3 text-[13.5px] font-medium transition-colors duration-150",
+                  active
+                    ? "bg-[var(--bg-selected)] text-[var(--primary)]"
+                    : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
+                )}
+              >
+                <Icon
+                  className={cn("h-4 w-4 shrink-0", active ? "text-[var(--primary)]" : "text-[var(--text-tertiary)]")}
+                  strokeWidth={1.8}
+                />
+                <span className="truncate">{label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3 px-1">
+        <span className="font-mono text-xs text-[var(--text-tertiary)]">{version || "v4.7"}</span>
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={loggingOut}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
+        >
+          <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
+          <span>{loggingOut ? "退出中" : "退出"}</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex h-screen overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
+      <aside className="hidden w-[240px] shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] md:block">
+        {sidebarContent}
+      </aside>
+
+      {mobileOpen ? (
+        <div className="fixed inset-0 z-40 flex md:hidden">
+          <div className="fixed inset-0 bg-black/40 backdrop-blur-[1px]" onClick={() => setMobileOpen(false)} />
+          <aside className="relative z-10 w-[250px] max-w-[80vw] border-r border-[var(--border)] bg-[var(--bg-sidebar)] shadow-xl">
+            <button
+              type="button"
+              aria-label="关闭菜单"
+              onClick={() => setMobileOpen(false)}
+              className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            {sidebarContent}
+          </aside>
+        </div>
+      ) : null}
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 md:px-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              aria-label="打开菜单"
+              onClick={() => setMobileOpen(true)}
+              className="grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </button>
+            <h1 className="truncate text-[16px] font-semibold tracking-tight text-[var(--text-primary)]">{pageTitle}</h1>
           </div>
 
-          <div className="rounded-2xl border border-slate-200/70 bg-white/80 p-4 text-xs text-slate-500 shadow-sm">
-            <div className="font-medium uppercase tracking-[0.22em] text-slate-400">版本</div>
-            <div className="mt-2 text-sm text-slate-800">{version || "v4.3.0"}</div>
-            <div className="mt-2 leading-6">统一管理上游 key、网关 API Key、协议出口和调用日志。出站流量统一走系统默认出口。</div>
+          <div className="flex items-center gap-2.5">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2.5 py-1 text-xs font-medium text-[var(--status-success-text)]">
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+              在线
+            </span>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="切换深浅色主题"
+              title={theme === "dark" ? "切换浅色模式" : "切换深色模式"}
+              className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" strokeWidth={1.8} /> : <Moon className="h-4 w-4" strokeWidth={1.8} />}
+            </button>
           </div>
-        </aside>
+        </header>
 
-        <main className="relative h-screen flex-1 overflow-y-auto">
-          <div className="mx-auto min-h-full w-full max-w-[1680px] px-6 py-8 md:px-10 xl:px-14">
-            <header className="sticky top-0 z-20 mb-8 rounded-[28px] border border-slate-200/70 bg-white/85 px-6 py-6 shadow-sm backdrop-blur-xl md:flex md:items-end md:justify-between">
-              <div>
-                <div className="text-xs uppercase tracking-[0.28em] text-slate-400">运行概览</div>
-                <h2 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 md:text-4xl">网关管理</h2>
-                <p className="mt-3 max-w-2xl text-sm leading-6 text-slate-500">在这里查看网关状态、管理上游 key、配置协议出口，并查看用量统计、调用日志与接口调试。</p>
-              </div>
-              <div className="mt-6 flex items-center gap-3 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm text-emerald-700 shadow-sm md:mt-0">
-                <span className="relative flex h-2.5 w-2.5">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                  <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-                </span>
-                系统在线
-              </div>
-            </header>
-
-            {children}
-          </div>
+        <main className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mx-auto w-full max-w-[1440px] p-4 md:p-6">{children}</div>
         </main>
       </div>
     </div>

@@ -6,56 +6,78 @@ export function StatusBadge({ status, className }: { status: string; className?:
   const normalized = status.toLowerCase();
   const styles =
     normalized === "healthy" || normalized === "active"
-      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+      ? "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
       : normalized === "degraded" || normalized === "cooling"
-        ? "border-amber-200 bg-amber-50 text-amber-700"
+        ? "border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]"
         : normalized === "critical" || normalized === "dead" || normalized === "failed"
-          ? "border-rose-200 bg-rose-50 text-rose-700"
-          : "border-sky-200 bg-sky-50 text-sky-700";
+          ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
+          : "border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] text-[var(--status-accent-text)]";
   return (
-    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-medium uppercase tracking-[0.18em]", styles, className)}>
+    <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium", styles, className)}>
       {status}
     </span>
   );
 }
 
-export function MetricCard({ label, value, delta, tone = "neutral" }: { label: string; value: string; delta?: string; tone?: "neutral" | "accent" | "success" | "warning" }) {
-  const toneClass = {
-    neutral: "from-white to-slate-50",
-    accent: "from-sky-50 to-indigo-50",
-    success: "from-emerald-50 to-emerald-100/40",
-    warning: "from-amber-50 to-orange-50",
+export function MetricCard({
+  label,
+  value,
+  delta,
+  tone = "neutral",
+}: {
+  label: string;
+  value: string;
+  delta?: string;
+  tone?: "neutral" | "accent" | "success" | "warning" | "danger";
+}) {
+  const valueTone = {
+    neutral: "text-[var(--text-primary)]",
+    accent: "text-[var(--primary)]",
+    success: "text-[var(--status-success-text)]",
+    warning: "text-[var(--status-warning-text)]",
+    danger: "text-[var(--status-danger-text)]",
   }[tone];
 
   return (
-    <div className={cn("rounded-2xl border border-slate-200/70 bg-gradient-to-br p-5 text-slate-900 shadow-sm", toneClass)}>
-      <div className="text-xs uppercase tracking-[0.22em] text-slate-400">{label}</div>
-      <div className="mt-3 text-3xl font-semibold tracking-tight text-slate-900">{value}</div>
-      {delta ? <div className="mt-2 text-xs text-slate-500">{delta}</div> : null}
+    <div className="flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3.5 shadow-[var(--shadow-card)]">
+      <div className="text-xs font-medium text-[var(--text-secondary)]">{label}</div>
+      <div className={cn("mt-2 text-2xl font-semibold tracking-tight tabular-nums", valueTone)}>{value}</div>
+      {delta ? <div className="mt-1.5 text-xs text-[var(--text-tertiary)] tabular-nums">{delta}</div> : null}
     </div>
   );
 }
 
-export function HorizontalBarChart({ data, barColor = "from-sky-400 to-cyan-300", emptyLabel = "暂无数据" }: { data: { label: string; value: number; meta?: string }[]; barColor?: string; emptyLabel?: string }) {
+export function HorizontalBarChart({
+  data,
+  emptyLabel = "暂无数据",
+}: {
+  data: { label: string; value: number; meta?: string }[];
+  barColor?: string;
+  emptyLabel?: string;
+}) {
   const max = Math.max(...data.map((item) => item.value), 0);
   if (data.length === 0) {
-    return <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">{emptyLabel}</div>;
+    return (
+      <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-8 text-center text-sm text-[var(--text-tertiary)]">
+        {emptyLabel}
+      </div>
+    );
   }
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {data.map((item, index) => {
         const width = max > 0 ? Math.max((item.value / max) * 100, 4) : 0;
         return (
-          <div key={`${item.label}-${index}`} className="space-y-2">
-            <div className="flex items-center justify-between gap-3 text-sm">
-              <div className="truncate text-slate-700">{item.label}</div>
-              <div className="flex shrink-0 items-center gap-3 text-slate-400">
-                {item.meta ? <span className="text-xs uppercase tracking-[0.18em]">{item.meta}</span> : null}
-                <span className="font-mono text-xs text-slate-800">{item.value}</span>
+          <div key={`${item.label}-${index}`} className="space-y-1.5">
+            <div className="flex items-center justify-between gap-3 text-[13px]">
+              <div className="truncate font-medium text-[var(--text-primary)]">{item.label}</div>
+              <div className="flex shrink-0 items-center gap-2.5">
+                {item.meta ? <span className="text-xs text-[var(--text-tertiary)]">{item.meta}</span> : null}
+                <span className="font-mono text-xs font-medium text-[var(--text-secondary)] tabular-nums">{item.value}</span>
               </div>
             </div>
-            <div className="h-2 rounded-full bg-slate-100">
-              <div className={cn("h-2 rounded-full bg-gradient-to-r", barColor)} style={{ width: `${width}%` }} />
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--seg-track)]">
+              <div className="h-full rounded-full bg-[var(--primary)] transition-all" style={{ width: `${width}%` }} />
             </div>
           </div>
         );
@@ -64,72 +86,89 @@ export function HorizontalBarChart({ data, barColor = "from-sky-400 to-cyan-300"
   );
 }
 
-export function SparkAreaChart({ data, stroke = "#38bdf8", fill = "rgba(56, 189, 248, 0.18)", valueFormatter = (value: number) => `${value}` }: { data: { label: string; value: number }[]; stroke?: string; fill?: string; valueFormatter?: (value: number) => string }) {
+export function SparkAreaChart({
+  data,
+  stroke = "var(--primary)",
+  valueFormatter = (value: number) => `${value}`,
+}: {
+  data: { label: string; value: number }[];
+  stroke?: string;
+  fill?: string;
+  valueFormatter?: (value: number) => string;
+}) {
   if (data.length === 0) {
-    return <div className="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">暂无趋势数据</div>;
+    return (
+      <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+        暂无趋势数据
+      </div>
+    );
   }
-  const width = 480;
-  const height = 180;
-  const padding = 18;
+
+  const width = 640;
+  const height = 190;
+  const padding = { top: 14, right: 12, bottom: 26, left: 46 };
+  const plotW = width - padding.left - padding.right;
+  const plotH = height - padding.top - padding.bottom;
   const values = data.map((item) => item.value);
   const max = Math.max(...values, 1);
-  const min = Math.min(...values, 0);
-  const range = Math.max(max - min, 1);
-  const stepX = data.length > 1 ? (width - padding * 2) / (data.length - 1) : 0;
+  const stepX = data.length > 1 ? plotW / (data.length - 1) : 0;
+
   const points = data.map((item, index) => {
-    const x = padding + index * stepX;
-    const normalized = (item.value - min) / range;
-    const y = height - padding - normalized * (height - padding * 2);
+    const x = padding.left + index * stepX;
+    const y = padding.top + plotH - (item.value / max) * plotH;
     return { ...item, x, y };
   });
-  const linePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x},${point.y}`).join(" ");
-  const areaPath = `${linePath} L ${points.at(-1)?.x ?? padding},${height - padding} L ${points[0]?.x ?? padding},${height - padding} Z`;
+
+  const linePath = points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ");
+  const areaPath = `${linePath} L ${(points.at(-1)?.x ?? padding.left).toFixed(1)},${padding.top + plotH} L ${(points[0]?.x ?? padding.left).toFixed(1)},${padding.top + plotH} Z`;
+  const ticks = [0, 0.5, 1];
+  const labelEvery = Math.max(1, Math.ceil(points.length / 6));
 
   return (
-    <div className="space-y-3">
-      <svg viewBox={`0 0 ${width} ${height}`} className="h-48 w-full overflow-visible">
-        <defs>
-          <linearGradient id="spark-gradient" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={stroke} stopOpacity="0.28" />
-            <stop offset="100%" stopColor={stroke} stopOpacity="0.03" />
-          </linearGradient>
-        </defs>
-        <path d={areaPath} fill="url(#spark-gradient)" />
-        <path d={linePath} fill="none" stroke={stroke} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
-        {points.map((point, index) => (
-          <g key={`${point.label}-${index}`}>
-            <circle cx={point.x} cy={point.y} r="4" fill={stroke} />
-            <circle cx={point.x} cy={point.y} r="10" fill={fill} />
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-48 w-full">
+      <defs>
+        <linearGradient id="spark-area-fill" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.22" />
+          <stop offset="100%" stopColor={stroke} stopOpacity="0.01" />
+        </linearGradient>
+      </defs>
+
+      {ticks.map((ratio) => {
+        const y = padding.top + plotH - ratio * plotH;
+        return (
+          <g key={ratio}>
+            <line x1={padding.left} x2={width - padding.right} y1={y} y2={y} stroke="var(--chart-grid)" strokeWidth="1" />
+            <text x={padding.left - 8} y={y + 4} textAnchor="end" fontSize="11" fill="var(--chart-label)">
+              {valueFormatter(max * ratio)}
+            </text>
           </g>
-        ))}
-      </svg>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-6">
-        {points.map((point, index) => (
-          <div key={`${point.label}-${index}`} className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-            <div className="text-[11px] uppercase tracking-[0.18em] text-slate-400">{point.label}</div>
-            <div className="mt-1 text-sm font-medium text-slate-800">{valueFormatter(point.value)}</div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
+        );
+      })}
 
-export function RingChart({ title, value, total, subtitle, color = "#38bdf8" }: { title: string; value: number; total: number; subtitle?: string; color?: string }) {
-  const safeTotal = Math.max(total, 1);
-  const percent = Math.max(0, Math.min(100, (value / safeTotal) * 100));
-  return (
-    <div className="rounded-2xl border border-slate-200/70 bg-white p-5 shadow-sm">
-      <div className="text-xs uppercase tracking-[0.2em] text-slate-400">{title}</div>
-      <div className="mt-4 flex items-center gap-5">
-        <div className="grid h-24 w-24 place-items-center rounded-full" style={{ background: `conic-gradient(${color} ${percent}%, rgba(148, 163, 184, 0.12) ${percent}% 100%)` }}>
-          <div className="grid h-16 w-16 place-items-center rounded-full bg-white text-sm font-semibold text-slate-900">{Math.round(percent)}%</div>
-        </div>
-        <div>
-          <div className="text-3xl font-semibold tracking-tight text-slate-900">{value}</div>
-          <div className="mt-2 text-sm text-slate-500">{subtitle ?? `总量 ${total}`}</div>
-        </div>
-      </div>
-    </div>
+      <path d={areaPath} fill="url(#spark-area-fill)" />
+      <path d={linePath} fill="none" stroke={stroke} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+
+      {points.map((point, index) => (
+        <circle key={`${point.label}-${index}`} cx={point.x} cy={point.y} r={points.length > 36 ? 2 : 3} fill={stroke}>
+          <title>{`${point.label}: ${valueFormatter(point.value)}`}</title>
+        </circle>
+      ))}
+
+      {points.map((point, index) => {
+        if (index % labelEvery !== 0 && index !== points.length - 1) return null;
+        return (
+          <text
+            key={`x-${point.label}-${index}`}
+            x={point.x}
+            y={height - 6}
+            textAnchor={index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"}
+            fontSize="10.5"
+            fill="var(--chart-label)"
+          >
+            {point.label}
+          </text>
+        );
+      })}
+    </svg>
   );
 }
