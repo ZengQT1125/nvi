@@ -64,7 +64,7 @@ export default function LogsPage() {
       ) : null}
 
       {!runtimeData && !error ? (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-12 text-center text-sm text-[var(--text-tertiary)]">
+        <div className="ios-glass rounded-[22px] px-5 py-12 text-center text-sm text-[var(--text-tertiary)]">
           正在加载运行快照...
         </div>
       ) : null}
@@ -105,7 +105,7 @@ export default function LogsPage() {
                 </CardAction>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="grid gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3.5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                <div className="ios-glass-soft grid gap-3 rounded-[18px] p-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
                   <div>
                     <div className="text-[var(--text-tertiary)]">操作</div>
                     <div className="mt-1 font-medium text-[var(--text-primary)]">
@@ -134,7 +134,7 @@ export default function LogsPage() {
                 ) : null}
 
                 {runtimeData.lastEvent.rawDetail ? (
-                  <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-primary)]">
+                  <pre className="ios-glass-soft max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-[16px] p-3.5 font-mono text-xs text-[var(--text-primary)]">
                     {runtimeData.lastEvent.rawDetail}
                   </pre>
                 ) : null}
@@ -154,13 +154,13 @@ export default function LogsPage() {
             </CardHeader>
             <CardContent>
               {runtimeData.recentEvents.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+                <div className="ios-glass-soft rounded-[18px] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
                   暂无上游调用记录
                 </div>
               ) : (
-                <div className="max-h-[34rem] overflow-auto rounded-lg border border-[var(--border)]">
+                <div className="ios-glass-soft max-h-[34rem] overflow-auto rounded-[20px]">
                   <table className="min-w-full border-collapse text-xs">
-                    <thead className="sticky top-0 z-10 bg-[var(--bg-muted)] text-left text-[var(--text-secondary)]">
+                    <thead className="sticky top-0 z-10 bg-[var(--glass-surface-strong)] text-left text-[var(--text-secondary)] backdrop-blur-xl">
                       <tr className="border-b border-[var(--border)]">
                         <th className="px-3 py-2.5 font-medium">时间</th>
                         <th className="px-3 py-2.5 font-medium">操作</th>
@@ -172,7 +172,7 @@ export default function LogsPage() {
                         <th className="px-3 py-2.5 font-medium">上游返回</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[var(--border)] bg-[var(--bg-surface)]">
+                    <tbody className="divide-y divide-[var(--border)]">
                       {[...runtimeData.recentEvents].reverse().map((event, index) => (
                         <tr key={`${event.at}-${event.operation}-${index}`} className="align-top transition-colors hover:bg-[var(--bg-hover)]">
                           <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[var(--text-secondary)] tabular-nums">

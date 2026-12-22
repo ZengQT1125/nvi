@@ -99,7 +99,7 @@ export default function UsagePage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 rounded-lg bg-[var(--seg-track)] p-1">
+        <div className="inline-flex items-center gap-1 rounded-full bg-[var(--seg-track)] p-1 backdrop-blur-md">
           {RANGE_OPTIONS.map((option) => {
             const active = days === option.value;
             return (
@@ -107,9 +107,9 @@ export default function UsagePage() {
                 key={option.value}
                 type="button"
                 onClick={() => setDays(option.value)}
-                className={`cursor-pointer rounded-md px-3 py-1 text-xs font-medium transition-colors ${
+                className={`cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
                   active
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                    ? "bg-[var(--glass-surface-strong)] text-[var(--text-primary)] shadow-[var(--glass-shadow-sm)]"
                     : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
@@ -139,7 +139,7 @@ export default function UsagePage() {
       ) : null}
 
       {isLoading && !data ? (
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-5 py-12 text-center text-sm text-[var(--text-tertiary)]">
+        <div className="ios-glass rounded-[22px] px-5 py-12 text-center text-sm text-[var(--text-tertiary)]">
           正在加载用量数据...
         </div>
       ) : null}
@@ -232,7 +232,7 @@ function UsageCard({
   }[tone];
 
   return (
-    <div className="rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3.5 shadow-[var(--shadow-card)]">
+    <div className="ios-glass rounded-[22px] px-5 py-4 transition-transform duration-200 hover:-translate-y-0.5">
       <div className="text-xs font-medium text-[var(--text-secondary)]">{title}</div>
       <div className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${valueClass}`}>{value}</div>
       {typeof promptShare === "number" ? (
@@ -249,7 +249,7 @@ function UsageCard({
 function TokenTimelineChart({ series, bucketSeconds }: { series: UsageStatsPoint[]; bucketSeconds: number }) {
   if (series.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+      <div className="ios-glass-soft rounded-[18px] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
         暂无用量数据
       </div>
     );

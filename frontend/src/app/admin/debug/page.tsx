@@ -385,7 +385,7 @@ export default function DebugGatewayPage() {
     <div className="space-y-5">
       {(message || error) && (
         <div
-          className={`rounded-xl border px-4 py-3 text-[13px] ${
+          className={`rounded-[18px] border px-4 py-3 text-[13px] backdrop-blur-xl ${
             error
               ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
               : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
@@ -448,10 +448,10 @@ export default function DebugGatewayPage() {
                       void selectAndCopyModel(modelId);
                     }}
                     title={modelId}
-                    className={`cursor-pointer truncate rounded-lg border px-3 py-2 text-left font-mono text-xs transition-colors ${
+                    className={`cursor-pointer truncate rounded-[14px] border px-3.5 py-2 text-left font-mono text-xs transition-all ${
                       active
-                        ? "border-[var(--primary)] bg-[var(--bg-selected)] text-[var(--primary)] font-medium"
-                        : "border-[var(--border)] bg-[var(--bg-muted)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+                        ? "border-[var(--primary)] bg-[var(--bg-selected)] text-[var(--primary)] font-medium shadow-[inset_0_1px_0_var(--glass-specular)]"
+                        : "border-[var(--glass-inner-border)] bg-[var(--glass-muted)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
                     }`}
                   >
                     {modelId}
@@ -616,7 +616,7 @@ export default function DebugGatewayPage() {
               </CardAction>
             </CardHeader>
             <CardContent>
-              <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3 font-mono text-xs text-[var(--text-primary)]">
+              <pre className="ios-glass-soft max-h-44 overflow-auto whitespace-pre-wrap break-all rounded-[16px] p-3.5 font-mono text-xs text-[var(--text-primary)]">
                 {curlPreview}
               </pre>
             </CardContent>
@@ -638,14 +638,14 @@ export default function DebugGatewayPage() {
             </CardHeader>
             <CardContent>
               {!result ? (
-                <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-xs text-[var(--text-tertiary)]">
+                <div className="ios-glass-soft rounded-[18px] px-4 py-10 text-center text-xs text-[var(--text-tertiary)]">
                   发送请求后显示响应详情
                 </div>
               ) : (
                 <div className="space-y-3.5">
                   {upstreamDebugInfo &&
                   (upstreamDebugInfo.keyName || upstreamDebugInfo.keyChain || upstreamDebugInfo.lastError || upstreamDebugInfo.operation) ? (
-                    <div className="grid gap-2 rounded-lg border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] p-3 text-xs sm:grid-cols-2">
+                    <div className="grid gap-2 rounded-[16px] border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] p-3.5 text-xs backdrop-blur-md sm:grid-cols-2">
                       <div>
                         上游 Key：<span className="font-medium text-[var(--text-primary)]">{upstreamDebugInfo.keyName || "-"}</span>
                       </div>
@@ -666,7 +666,7 @@ export default function DebugGatewayPage() {
                     </div>
                   ) : null}
 
-                  <div className="inline-flex items-center gap-1 rounded-lg bg-[var(--seg-track)] p-1">
+                  <div className="inline-flex items-center gap-1 rounded-full bg-[var(--seg-track)] p-1 backdrop-blur-md">
                     {([
                       ["json", "JSON"],
                       ["raw", "原始文本 / SSE"],
@@ -676,9 +676,9 @@ export default function DebugGatewayPage() {
                         key={key}
                         type="button"
                         onClick={() => setResponseTab(key)}
-                        className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                        className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-all ${
                           responseTab === key
-                            ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                            ? "bg-[var(--glass-surface-strong)] text-[var(--text-primary)] shadow-[var(--glass-shadow-sm)]"
                             : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
@@ -687,7 +687,7 @@ export default function DebugGatewayPage() {
                     ))}
                   </div>
 
-                  <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3.5 font-mono text-xs text-[var(--text-primary)]">
+                  <pre className="ios-glass-soft max-h-96 overflow-auto whitespace-pre-wrap break-all rounded-[18px] p-4 font-mono text-xs text-[var(--text-primary)]">
                     {responseTab === "json"
                       ? result.bodyJson
                         ? formatJSON(result.bodyJson)
@@ -713,7 +713,7 @@ export default function DebugGatewayPage() {
               </CardHeader>
               <CardContent className="space-y-2.5">
                 {batchResults.map((item, index) => (
-                  <div key={`${item.mode}-${index}`} className="rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3 text-xs">
+                  <div key={`${item.mode}-${index}`} className="ios-glass-soft rounded-[18px] p-3.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-medium text-[var(--text-primary)]">{item.label}</span>
                       <div className="flex items-center gap-2">

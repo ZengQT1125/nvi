@@ -180,7 +180,7 @@ export default function SystemConfigPage() {
 
       {(message || error) && (
         <div
-          className={`rounded-xl border px-4 py-3 text-[13px] ${
+          className={`rounded-[18px] border px-4 py-3 text-[13px] backdrop-blur-xl ${
             error
               ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
               : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
@@ -191,7 +191,7 @@ export default function SystemConfigPage() {
       )}
 
       {config.anonymousAccess ? (
-        <div className="rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-[13px] text-[var(--status-warning-text)]">
+        <div className="rounded-[18px] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-4 py-3 text-[13px] text-[var(--status-warning-text)] backdrop-blur-xl">
           匿名访问已开启，建议配置自定义 API Key 后关闭。
         </div>
       ) : null}
@@ -364,7 +364,7 @@ export default function SystemConfigPage() {
                     key={route.path}
                     type="button"
                     onClick={() => handleCopyPath(route.path)}
-                    className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3 py-2 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)]"
+                    className="ios-glass-soft flex w-full cursor-pointer items-center justify-between gap-2 rounded-[16px] px-3.5 py-2.5 text-left transition-all hover:bg-[var(--bg-hover)]"
                   >
                     <div className="min-w-0">
                       <div className="text-[11px] text-[var(--text-tertiary)]">{route.label}</div>
@@ -396,7 +396,7 @@ function Toggle({
   onChange: (value: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3.5 py-2.5">
+    <label className="ios-glass-soft flex items-center justify-between gap-3 rounded-[16px] px-4 py-3">
       <div>
         <div className="text-[13px] font-medium text-[var(--text-primary)]">{label}</div>
         {description ? <div className="text-[11px] text-[var(--text-tertiary)]">{description}</div> : null}

@@ -390,7 +390,7 @@ export default function APIKeysPage() {
 
       {(message || errorMessage) && (
         <div
-          className={`rounded-xl border px-4 py-3 text-[13px] ${
+          className={`rounded-[18px] border px-4 py-3 text-[13px] backdrop-blur-xl ${
             errorMessage
               ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
               : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
@@ -436,7 +436,7 @@ export default function APIKeysPage() {
                     placeholder="1.0"
                   />
                 </label>
-                <label className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3.5 py-2.5">
+                <label className="ios-glass-soft flex items-center justify-between rounded-[16px] px-4 py-3">
                   <div>
                     <div className="text-[13px] font-medium text-[var(--text-primary)]">健康专用</div>
                     <div className="text-xs text-[var(--text-tertiary)]">不参与业务流量调度</div>
@@ -467,7 +467,7 @@ export default function APIKeysPage() {
                 placeholder={"NVIDIA-01,nvapi-************,1.0\nNVIDIA-02,nvapi-************,0.8"}
               />
               {importSummary.length > 0 ? (
-                <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                <div className="ios-glass-soft rounded-[16px] px-4 py-3 text-xs text-[var(--text-secondary)]">
                   {importSummary.map((item) => (
                     <div key={item}>{item}</div>
                   ))}
@@ -537,17 +537,17 @@ export default function APIKeysPage() {
 
         <CardContent className="space-y-3">
           {error ? (
-            <div className="rounded-lg border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
+            <div className="rounded-[16px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
               读取 Key 列表失败，请稍后重试。
             </div>
           ) : null}
 
           {filteredKeys.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+            <div className="ios-glass-soft rounded-[18px] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
               {sortedKeys.length === 0 ? "暂无上游 Key" : "无匹配项"}
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]">
+            <div className="ios-glass-soft divide-y divide-[var(--border)] overflow-hidden rounded-[20px]">
               {paginatedKeys.map((key) => {
                 const isEditing = editingKeyId === key.id;
                 const isBusy = busyKeyId === key.id;
@@ -596,7 +596,7 @@ export default function APIKeysPage() {
                     </div>
 
                     {isEditing ? (
-                      <div className="mt-3 grid gap-2.5 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3 md:grid-cols-5">
+                      <div className="ios-glass-soft mt-3 grid gap-2.5 rounded-[18px] p-3.5 md:grid-cols-5">
                         <Input
                           value={editForm.name}
                           onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
@@ -616,7 +616,7 @@ export default function APIKeysPage() {
                           onChange={(e) => setEditForm({ ...editForm, weight: e.target.value })}
                           placeholder="权重"
                         />
-                        <label className="flex items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--text-secondary)]">
+                        <label className="ios-glass-soft flex items-center justify-between rounded-[14px] px-3 py-1.5 text-xs text-[var(--text-secondary)]">
                           <span>健康专用</span>
                           <Switch checked={editForm.probeOnly} onCheckedChange={(value) => setEditForm({ ...editForm, probeOnly: value })} />
                         </label>

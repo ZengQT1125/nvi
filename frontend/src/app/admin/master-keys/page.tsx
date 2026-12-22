@@ -382,14 +382,14 @@ export default function MasterKeysPage() {
   return (
     <div className="space-y-5">
       {keys.length === 0 && systemConfig && !systemConfig.anonymousAccess ? (
-        <div className="rounded-xl border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)]">
+        <div className="rounded-[18px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-4 py-3 text-[13px] text-[var(--status-danger-text)] backdrop-blur-xl">
           当前未开启匿名访问且尚无自定义 API Key，请先创建一个 Key。
         </div>
       ) : null}
 
       {(message || errorMessage) && (
         <div
-          className={`rounded-xl border px-4 py-3 text-[13px] ${
+          className={`rounded-[18px] border px-4 py-3 text-[13px] backdrop-blur-xl ${
             errorMessage
               ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
               : "border-[var(--status-success-border)] bg-[var(--status-success-bg)] text-[var(--status-success-text)]"
@@ -400,7 +400,7 @@ export default function MasterKeysPage() {
       )}
 
       {plainKeyNotice ? (
-        <div className="flex flex-col gap-3 rounded-xl border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-[22px] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] p-4 backdrop-blur-xl sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 space-y-1">
             <div className="text-xs font-medium text-[var(--status-warning-text)]">明文 Key（仅本次展示）</div>
             <div className="break-all font-mono text-[13px] text-[var(--text-primary)]">{plainKeyNotice}</div>
@@ -493,7 +493,7 @@ export default function MasterKeysPage() {
             </CardAction>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col gap-3">
-            <div className="flex flex-wrap gap-1 rounded-lg bg-[var(--seg-track)] p-1">
+            <div className="flex flex-wrap gap-1 rounded-full bg-[var(--seg-track)] p-1 backdrop-blur-md">
               {(Object.keys(curlExamples) as ExampleTab[]).map((tabKey) => {
                 const active = activeTab === tabKey;
                 return (
@@ -501,9 +501,9 @@ export default function MasterKeysPage() {
                     key={tabKey}
                     type="button"
                     onClick={() => setActiveTab(tabKey)}
-                    className={`cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                    className={`cursor-pointer rounded-full px-3 py-1 text-xs font-medium transition-all ${
                       active
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs"
+                        ? "bg-[var(--glass-surface-strong)] text-[var(--text-primary)] shadow-[var(--glass-shadow-sm)]"
                         : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -512,7 +512,7 @@ export default function MasterKeysPage() {
                 );
               })}
             </div>
-            <pre className="flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border border-[var(--border)] bg-[var(--code-bg)] p-3.5 font-mono text-xs leading-6 text-[var(--text-primary)]">
+            <pre className="ios-glass-soft flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded-[18px] p-4 font-mono text-xs leading-6 text-[var(--text-primary)]">
               {curlExamples[activeTab].snippet}
             </pre>
           </CardContent>
@@ -532,11 +532,11 @@ export default function MasterKeysPage() {
           ) : null}
 
           {keys.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+            <div className="ios-glass-soft rounded-[18px] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
               暂无自定义 API Key
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--bg-surface)]">
+            <div className="ios-glass-soft divide-y divide-[var(--border)] overflow-hidden rounded-[20px]">
               {keys.map((key) => {
                 const isEditing = editingId === key.id;
                 const isBusy = busyId === key.id;
@@ -588,7 +588,7 @@ export default function MasterKeysPage() {
                     </div>
 
                     {isEditing ? (
-                      <div className="mt-3 space-y-3 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3.5">
+                      <div className="ios-glass-soft mt-3 space-y-3 rounded-[18px] p-4">
                         <div className="grid gap-3 sm:grid-cols-2">
                           <label className="block space-y-1">
                             <span className="text-xs text-[var(--text-secondary)]">名称</span>
@@ -664,7 +664,7 @@ function LimitField({
   placeholder: string;
 }) {
   return (
-    <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] px-3.5 py-2.5">
+    <div className="ios-glass-soft rounded-[16px] px-4 py-3">
       <div className="flex items-center justify-between gap-3">
         <span className="text-[13px] font-medium text-[var(--text-primary)]">{label}</span>
         <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">

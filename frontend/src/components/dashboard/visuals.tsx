@@ -13,7 +13,7 @@ export function StatusBadge({ status, className }: { status: string; className?:
           ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
           : "border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] text-[var(--status-accent-text)]";
   return (
-    <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium", styles, className)}>
+    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md", styles, className)}>
       {status}
     </span>
   );
@@ -39,10 +39,10 @@ export function MetricCard({
   }[tone];
 
   return (
-    <div className="flex flex-col justify-between rounded-xl border border-[var(--border)] bg-[var(--bg-surface)] px-4 py-3.5 shadow-[var(--shadow-card)]">
+    <div className="ios-glass flex flex-col justify-between rounded-[22px] px-5 py-4 transition-transform duration-200 hover:-translate-y-0.5">
       <div className="text-xs font-medium text-[var(--text-secondary)]">{label}</div>
-      <div className={cn("mt-2 text-2xl font-semibold tracking-tight tabular-nums", valueTone)}>{value}</div>
-      {delta ? <div className="mt-1.5 text-xs text-[var(--text-tertiary)] tabular-nums">{delta}</div> : null}
+      <div className={cn("mt-2.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums", valueTone)}>{value}</div>
+      {delta ? <div className="mt-2 text-xs text-[var(--text-tertiary)] tabular-nums">{delta}</div> : null}
     </div>
   );
 }
@@ -58,13 +58,13 @@ export function HorizontalBarChart({
   const max = Math.max(...data.map((item) => item.value), 0);
   if (data.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-8 text-center text-sm text-[var(--text-tertiary)]">
+      <div className="ios-glass-soft rounded-[18px] px-4 py-8 text-center text-sm text-[var(--text-tertiary)]">
         {emptyLabel}
       </div>
     );
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-3.5">
       {data.map((item, index) => {
         const width = max > 0 ? Math.max((item.value / max) * 100, 4) : 0;
         return (
@@ -76,8 +76,11 @@ export function HorizontalBarChart({
                 <span className="font-mono text-xs font-medium text-[var(--text-secondary)] tabular-nums">{item.value}</span>
               </div>
             </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--seg-track)]">
-              <div className="h-full rounded-full bg-[var(--primary)] transition-all" style={{ width: `${width}%` }} />
+            <div className="h-2 overflow-hidden rounded-full bg-[var(--seg-track)]">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#007aff] to-[#38bdf8] transition-all duration-300"
+                style={{ width: `${width}%` }}
+              />
             </div>
           </div>
         );
@@ -98,7 +101,7 @@ export function SparkAreaChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-[var(--border-strong)] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
+      <div className="ios-glass-soft rounded-[18px] px-4 py-10 text-center text-sm text-[var(--text-tertiary)]">
         暂无趋势数据
       </div>
     );
@@ -128,7 +131,7 @@ export function SparkAreaChart({
     <svg viewBox={`0 0 ${width} ${height}`} className="h-48 w-full">
       <defs>
         <linearGradient id="spark-area-fill" x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0%" stopColor={stroke} stopOpacity="0.22" />
+          <stop offset="0%" stopColor={stroke} stopOpacity="0.28" />
           <stop offset="100%" stopColor={stroke} stopOpacity="0.01" />
         </linearGradient>
       </defs>
@@ -146,10 +149,10 @@ export function SparkAreaChart({
       })}
 
       <path d={areaPath} fill="url(#spark-area-fill)" />
-      <path d={linePath} fill="none" stroke={stroke} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d={linePath} fill="none" stroke={stroke} strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
 
       {points.map((point, index) => (
-        <circle key={`${point.label}-${index}`} cx={point.x} cy={point.y} r={points.length > 36 ? 2 : 3} fill={stroke}>
+        <circle key={`${point.label}-${index}`} cx={point.x} cy={point.y} r={points.length > 36 ? 2 : 3.2} fill={stroke}>
           <title>{`${point.label}: ${valueFormatter(point.value)}`}</title>
         </circle>
       ))}

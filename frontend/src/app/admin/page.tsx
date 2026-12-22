@@ -152,9 +152,9 @@ export default function AdminOverview() {
             <CardDescription>当前开放协议与 OpenAI 兼容地址</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col justify-between gap-4">
-            <div className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--bg-muted)]">
+            <div className="ios-glass-soft divide-y divide-[var(--border)] overflow-hidden rounded-[18px]">
               {protocols.map((item) => (
-                <div key={item.name} className="flex items-center justify-between px-3.5 py-2.5">
+                <div key={item.name} className="flex items-center justify-between px-4 py-3">
                   <div>
                     <div className="text-[13px] font-medium text-[var(--text-primary)]">{item.name}</div>
                     <div className="font-mono text-[11px] text-[var(--text-tertiary)]">{item.path}</div>
@@ -164,7 +164,7 @@ export default function AdminOverview() {
               ))}
             </div>
 
-            <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg-muted)] p-3">
+            <div className="ios-glass-soft space-y-2 rounded-[18px] p-3.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-[var(--text-secondary)]">OpenAI Base URL</span>
                 <Button variant="ghost" size="xs" onClick={handleCopyBase}>

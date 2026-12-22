@@ -117,19 +117,19 @@ export default function AdminShell({
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between p-4">
       <div className="min-h-0">
-        <div className="mb-6 flex items-center gap-3 px-2 py-1">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] text-[var(--primary)]">
-            <Cpu className="h-4.5 w-4.5" strokeWidth={1.9} />
+        <div className="mb-6 flex items-center gap-3 px-2 py-1.5">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-[15px] border border-[var(--glass-border)] bg-gradient-to-br from-[#007aff]/20 to-[#5856d6]/15 text-[var(--primary)] shadow-[var(--glass-shadow-sm)]">
+            <Cpu className="h-5 w-5" strokeWidth={1.9} />
           </div>
           <div className="min-w-0">
-            <div className="truncate text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+            <div className="truncate text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
               NVIDIA API 网关
             </div>
-            <div className="text-[11px] text-[var(--text-tertiary)]">控制台</div>
+            <div className="text-[11px] text-[var(--text-tertiary)]">管理控制台</div>
           </div>
         </div>
 
-        <nav className="space-y-1">
+        <nav className="space-y-1.5">
           {navItems.map(({ label, href, icon: Icon }) => {
             const active = isActivePath(pathname, href);
             return (
@@ -138,15 +138,15 @@ export default function AdminShell({
                 href={href}
                 onClick={() => setMobileOpen(false)}
                 className={cn(
-                  "flex h-9 items-center gap-2.5 rounded-lg px-3 text-[13.5px] font-medium transition-colors duration-150",
+                  "flex h-10 items-center gap-3 rounded-[15px] px-3.5 text-[13.5px] font-medium transition-all duration-150",
                   active
-                    ? "bg-[var(--bg-selected)] text-[var(--primary)]"
+                    ? "bg-[var(--bg-selected)] text-[var(--primary)] shadow-[inset_0_1px_0_var(--glass-specular)]"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
                 )}
               >
                 <Icon
                   className={cn("h-4 w-4 shrink-0", active ? "text-[var(--primary)]" : "text-[var(--text-tertiary)]")}
-                  strokeWidth={1.8}
+                  strokeWidth={1.85}
                 />
                 <span className="truncate">{label}</span>
               </Link>
@@ -155,13 +155,13 @@ export default function AdminShell({
         </nav>
       </div>
 
-      <div className="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3 px-1">
-        <span className="font-mono text-xs text-[var(--text-tertiary)]">{version || "v4.7"}</span>
+      <div className="ios-glass-soft flex items-center justify-between gap-2 rounded-[16px] px-3.5 py-2.5">
+        <span className="font-mono text-xs font-medium text-[var(--text-secondary)]">{version || "v4.8.0"}</span>
         <button
           type="button"
           onClick={handleLogout}
           disabled={loggingOut}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
+          className="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] disabled:opacity-50"
         >
           <LogOut className="h-3.5 w-3.5" strokeWidth={1.8} />
           <span>{loggingOut ? "退出中" : "退出"}</span>
@@ -171,20 +171,20 @@ export default function AdminShell({
   );
 
   return (
-    <div className="flex h-screen overflow-hidden bg-[var(--bg-app)] text-[var(--text-primary)]">
-      <aside className="hidden w-[240px] shrink-0 border-r border-[var(--border)] bg-[var(--bg-sidebar)] md:block">
+    <div className="flex h-screen overflow-hidden p-2.5 text-[var(--text-primary)] md:gap-4 md:p-4">
+      <aside className="ios-glass hidden w-[252px] shrink-0 overflow-hidden rounded-[26px] md:block">
         {sidebarContent}
       </aside>
 
       {mobileOpen ? (
-        <div className="fixed inset-0 z-40 flex md:hidden">
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-[1px]" onClick={() => setMobileOpen(false)} />
-          <aside className="relative z-10 w-[250px] max-w-[80vw] border-r border-[var(--border)] bg-[var(--bg-sidebar)] shadow-xl">
+        <div className="fixed inset-0 z-40 flex p-3 md:hidden">
+          <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
+          <aside className="ios-glass relative z-10 w-[264px] max-w-[82vw] overflow-hidden rounded-[26px]">
             <button
               type="button"
               aria-label="关闭菜单"
               onClick={() => setMobileOpen(false)}
-              className="absolute right-3 top-3 grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+              className="absolute right-3 top-3 grid h-8 w-8 cursor-pointer place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             >
               <X className="h-4 w-4" />
             </button>
@@ -193,23 +193,26 @@ export default function AdminShell({
         </div>
       ) : null}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b border-[var(--border)] bg-[var(--bg-surface)] px-4 md:px-6">
-          <div className="flex items-center gap-3 min-w-0">
+      <div className="flex min-w-0 flex-1 flex-col gap-3.5 overflow-hidden">
+        <header className="ios-glass flex h-15 shrink-0 items-center justify-between rounded-[22px] px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               aria-label="打开菜单"
               onClick={() => setMobileOpen(true)}
-              className="grid h-8 w-8 place-items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
+              className="grid h-9 w-9 cursor-pointer place-items-center rounded-full text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] md:hidden"
             >
               <Menu className="h-4.5 w-4.5" />
             </button>
-            <h1 className="truncate text-[16px] font-semibold tracking-tight text-[var(--text-primary)]">{pageTitle}</h1>
+            <h1 className="truncate text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">{pageTitle}</h1>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-2.5 py-1 text-xs font-medium text-[var(--status-success-text)]">
-              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3 py-1 text-xs font-medium text-[var(--status-success-text)] backdrop-blur-md">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-current" />
+              </span>
               在线
             </span>
             <button
@@ -217,15 +220,15 @@ export default function AdminShell({
               onClick={toggleTheme}
               aria-label="切换深浅色主题"
               title={theme === "dark" ? "切换浅色模式" : "切换深色模式"}
-              className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+              className="grid h-9 w-9 cursor-pointer place-items-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-surface-strong)] text-[var(--text-secondary)] shadow-[var(--glass-shadow-sm)] backdrop-blur-md transition-all hover:scale-105 hover:text-[var(--text-primary)]"
             >
-              {theme === "dark" ? <Sun className="h-4 w-4" strokeWidth={1.8} /> : <Moon className="h-4 w-4" strokeWidth={1.8} />}
+              {theme === "dark" ? <Sun className="h-4 w-4" strokeWidth={1.85} /> : <Moon className="h-4 w-4" strokeWidth={1.85} />}
             </button>
           </div>
         </header>
 
-        <main className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[1440px] p-4 md:p-6">{children}</div>
+        <main className="min-h-0 flex-1 overflow-y-auto rounded-[24px] pr-0.5">
+          <div className="mx-auto w-full max-w-[1440px] pb-4">{children}</div>
         </main>
       </div>
     </div>
