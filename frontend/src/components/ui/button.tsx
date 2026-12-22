@@ -11,13 +11,13 @@ const buttonVariants = cva(
         default:
           "border-white/25 bg-[var(--primary)] text-[var(--primary-foreground)] shadow-[0_6px_18px_-6px_rgba(0,122,255,0.55),inset_0_1px_0_rgba(255,255,255,0.3)] hover:brightness-105",
         outline:
-          "border-[var(--glass-border)] bg-[var(--glass-surface-strong)] text-[var(--text-primary)] shadow-[var(--glass-shadow-sm)] backdrop-blur-md hover:bg-[var(--bg-hover)]",
+          "border-[var(--border-strong)] bg-[var(--glass-surface-strong)] text-[var(--text-primary)] shadow-[var(--glass-shadow-sm)] hover:bg-[var(--bg-hover)]",
         secondary:
-          "border-[var(--glass-inner-border)] bg-[var(--secondary-btn-bg)] text-[var(--text-primary)] backdrop-blur-md hover:opacity-90",
+          "border-[var(--glass-inner-border)] bg-[var(--secondary-btn-bg)] text-[var(--text-primary)] hover:opacity-90",
         ghost:
           "border-transparent bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
         destructive:
-          "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] backdrop-blur-md hover:bg-[#ff3b30] hover:text-white hover:border-transparent",
+          "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)] hover:bg-[#ff3b30] hover:text-white hover:border-transparent",
         link: "border-transparent bg-transparent px-0 text-[var(--primary)] hover:underline",
       },
       size: {

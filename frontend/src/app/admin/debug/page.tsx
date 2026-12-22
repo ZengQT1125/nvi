@@ -645,7 +645,7 @@ export default function DebugGatewayPage() {
                 <div className="space-y-3.5">
                   {upstreamDebugInfo &&
                   (upstreamDebugInfo.keyName || upstreamDebugInfo.keyChain || upstreamDebugInfo.lastError || upstreamDebugInfo.operation) ? (
-                    <div className="grid gap-2 rounded-[16px] border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] p-3.5 text-xs backdrop-blur-md sm:grid-cols-2">
+                    <div className="grid gap-2 rounded-[16px] border border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] p-3.5 text-xs sm:grid-cols-2">
                       <div>
                         上游 Key：<span className="font-medium text-[var(--text-primary)]">{upstreamDebugInfo.keyName || "-"}</span>
                       </div>
@@ -666,7 +666,7 @@ export default function DebugGatewayPage() {
                     </div>
                   ) : null}
 
-                  <div className="inline-flex items-center gap-1 rounded-full bg-[var(--seg-track)] p-1 backdrop-blur-md">
+                  <div className="inline-flex items-center gap-1 rounded-full bg-[var(--seg-track)] p-1">
                     {([
                       ["json", "JSON"],
                       ["raw", "原始文本 / SSE"],

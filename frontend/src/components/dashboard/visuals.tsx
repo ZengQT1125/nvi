@@ -13,7 +13,7 @@ export function StatusBadge({ status, className }: { status: string; className?:
           ? "border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] text-[var(--status-danger-text)]"
           : "border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] text-[var(--status-accent-text)]";
   return (
-    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium backdrop-blur-md", styles, className)}>
+    <span className={cn("inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium", styles, className)}>
       {status}
     </span>
   );
@@ -39,7 +39,7 @@ export function MetricCard({
   }[tone];
 
   return (
-    <div className="ios-glass flex flex-col justify-between rounded-[22px] px-5 py-4 transition-transform duration-200 hover:-translate-y-0.5">
+    <div className="ios-glass flex flex-col justify-between rounded-[22px] px-5 py-4 transition-shadow duration-200">
       <div className="text-xs font-medium text-[var(--text-secondary)]">{label}</div>
       <div className={cn("mt-2.5 text-[26px] leading-none font-semibold tracking-tight tabular-nums", valueTone)}>{value}</div>
       {delta ? <div className="mt-2 text-xs text-[var(--text-tertiary)] tabular-nums">{delta}</div> : null}

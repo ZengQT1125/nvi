@@ -493,7 +493,7 @@ export default function MasterKeysPage() {
             </CardAction>
           </CardHeader>
           <CardContent className="flex flex-1 flex-col gap-3">
-            <div className="flex flex-wrap gap-1 rounded-full bg-[var(--seg-track)] p-1 backdrop-blur-md">
+            <div className="flex flex-wrap gap-1 rounded-full bg-[var(--seg-track)] p-1">
               {(Object.keys(curlExamples) as ExampleTab[]).map((tabKey) => {
                 const active = activeTab === tabKey;
                 return (

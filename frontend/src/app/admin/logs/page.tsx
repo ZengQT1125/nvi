@@ -158,50 +158,50 @@ export default function LogsPage() {
                   暂无上游调用记录
                 </div>
               ) : (
-                <div className="ios-glass-soft max-h-[34rem] overflow-auto rounded-[20px]">
-                  <table className="min-w-full border-collapse text-xs">
-                    <thead className="sticky top-0 z-10 bg-[var(--glass-surface-strong)] text-left text-[var(--text-secondary)] backdrop-blur-xl">
+                <div className="max-h-[34rem] overflow-auto rounded-[18px] border border-[var(--glass-inner-border)] bg-[var(--glass-surface-strong)]">
+                  <table className="min-w-full border-collapse text-[13px]">
+                    <thead className="sticky top-0 z-10 bg-[var(--glass-muted)] text-left text-xs text-[var(--text-secondary)]">
                       <tr className="border-b border-[var(--border)]">
-                        <th className="px-3 py-2.5 font-medium">时间</th>
-                        <th className="px-3 py-2.5 font-medium">操作</th>
-                        <th className="px-3 py-2.5 font-medium">模型</th>
-                        <th className="px-3 py-2.5 font-medium">推理强度</th>
-                        <th className="px-3 py-2.5 font-medium">结果</th>
-                        <th className="px-3 py-2.5 font-medium">延时</th>
-                        <th className="px-3 py-2.5 font-medium">上游 Key</th>
-                        <th className="px-3 py-2.5 font-medium">上游返回</th>
+                        <th className="px-3.5 py-3 font-medium">时间</th>
+                        <th className="px-3.5 py-3 font-medium">操作</th>
+                        <th className="px-3.5 py-3 font-medium">模型</th>
+                        <th className="px-3.5 py-3 font-medium">推理强度</th>
+                        <th className="px-3.5 py-3 font-medium">结果</th>
+                        <th className="px-3.5 py-3 font-medium">延时</th>
+                        <th className="px-3.5 py-3 font-medium">上游 Key</th>
+                        <th className="px-3.5 py-3 font-medium">上游返回</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[var(--border)]">
                       {[...runtimeData.recentEvents].reverse().map((event, index) => (
                         <tr key={`${event.at}-${event.operation}-${index}`} className="align-top transition-colors hover:bg-[var(--bg-hover)]">
-                          <td className="px-3 py-2.5 whitespace-nowrap font-mono text-[var(--text-secondary)] tabular-nums">
+                          <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs text-[var(--text-secondary)] tabular-nums">
                             {new Date(event.at).toLocaleTimeString()}
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-3.5 py-3 whitespace-nowrap">
                             <div className="font-medium text-[var(--text-primary)]">{event.operationLabel || event.operation}</div>
-                            <div className="font-mono text-[10px] text-[var(--text-tertiary)]">{event.operation}</div>
+                            <div className="mt-0.5 font-mono text-[11px] text-[var(--text-tertiary)]">{event.operation}</div>
                           </td>
-                          <td className="px-3 py-2.5 font-mono text-[var(--text-primary)] break-all">{event.model || "-"}</td>
-                          <td className="px-3 py-2.5 whitespace-nowrap">
-                            <span className="inline-flex rounded border border-[var(--border)] bg-[var(--bg-muted)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
+                          <td className="px-3.5 py-3 font-mono text-xs text-[var(--text-primary)] break-all">{event.model || "-"}</td>
+                          <td className="px-3.5 py-3 whitespace-nowrap">
+                            <span className="inline-flex rounded-md border border-[var(--border)] bg-[var(--bg-muted)] px-2 py-0.5 font-mono text-xs text-[var(--text-secondary)]">
                               {event.reasoningEffort || "-"}
                             </span>
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap">
+                          <td className="px-3.5 py-3 whitespace-nowrap">
                             <Badge variant={event.success ? "default" : "destructive"}>
                               {event.success ? "成功" : "失败"}
                               {event.httpStatus ? ` ${event.httpStatus}` : ""}
                             </Badge>
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap font-mono tabular-nums">
-                            <div className="text-[var(--text-primary)]">{formatLatency(event.durationMs)}</div>
+                          <td className="px-3.5 py-3 whitespace-nowrap font-mono text-xs tabular-nums">
+                            <div className="font-medium text-[var(--text-primary)]">{formatLatency(event.durationMs)}</div>
                             {event.firstByteMs ? (
-                              <div className="text-[10px] text-[var(--text-tertiary)]">TTFT {formatLatency(event.firstByteMs)}</div>
+                              <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">TTFT {formatLatency(event.firstByteMs)}</div>
                             ) : null}
                           </td>
-                          <td className="px-3 py-2.5 whitespace-nowrap text-[var(--text-secondary)]">{event.upstreamKeyName || "-"}</td>
-                          <td className="max-w-md px-3 py-2.5 whitespace-pre-wrap break-all font-mono text-[11px] text-[var(--text-secondary)]">
+                          <td className="px-3.5 py-3 whitespace-nowrap text-xs text-[var(--text-secondary)]">{event.upstreamKeyName || "-"}</td>
+                          <td className="max-w-md px-3.5 py-3 whitespace-pre-wrap break-all font-mono text-xs text-[var(--text-secondary)]">
                             {event.rawDetail || event.detail || "-"}
                           </td>
                         </tr>

@@ -99,7 +99,7 @@ export default function UsagePage() {
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 rounded-full bg-[var(--seg-track)] p-1 backdrop-blur-md">
+        <div className="inline-flex items-center gap-1 rounded-full bg-[var(--seg-track)] p-1">
           {RANGE_OPTIONS.map((option) => {
             const active = days === option.value;
             return (
@@ -232,7 +232,7 @@ function UsageCard({
   }[tone];
 
   return (
-    <div className="ios-glass rounded-[22px] px-5 py-4 transition-transform duration-200 hover:-translate-y-0.5">
+    <div className="ios-glass rounded-[22px] px-5 py-4 transition-shadow duration-200">
       <div className="text-xs font-medium text-[var(--text-secondary)]">{title}</div>
       <div className={`mt-2 text-2xl font-semibold tracking-tight tabular-nums ${valueClass}`}>{value}</div>
       {typeof promptShare === "number" ? (

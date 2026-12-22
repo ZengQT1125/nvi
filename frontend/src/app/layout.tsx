@@ -28,7 +28,7 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="min-h-screen text-[var(--text-primary)] antialiased">{children}</body>
+      <body className="min-h-screen text-[var(--text-primary)]">{children}</body>
     </html>
   );
 }

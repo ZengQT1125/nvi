@@ -138,7 +138,7 @@ export default function AdminShell({
                 href={href}
                 onClick={() => setMobileOpen(false)}
                 className={cn(
-                  "flex h-10 items-center gap-3 rounded-[15px] px-3.5 text-[13.5px] font-medium transition-all duration-150",
+                  "flex h-10 items-center gap-3 rounded-[15px] px-3.5 text-[14px] font-medium transition-colors duration-150",
                   active
                     ? "bg-[var(--bg-selected)] text-[var(--primary)] shadow-[inset_0_1px_0_var(--glass-specular)]"
                     : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]",
@@ -156,7 +156,7 @@ export default function AdminShell({
       </div>
 
       <div className="ios-glass-soft flex items-center justify-between gap-2 rounded-[16px] px-3.5 py-2.5">
-        <span className="font-mono text-xs font-medium text-[var(--text-secondary)]">{version || "v4.8.0"}</span>
+        <span className="font-mono text-xs font-medium text-[var(--text-secondary)]">{version || "v4.8.1"}</span>
         <button
           type="button"
           onClick={handleLogout}
@@ -172,14 +172,14 @@ export default function AdminShell({
 
   return (
     <div className="flex h-screen overflow-hidden p-2.5 text-[var(--text-primary)] md:gap-4 md:p-4">
-      <aside className="ios-glass hidden w-[252px] shrink-0 overflow-hidden rounded-[26px] md:block">
+      <aside className="ios-chrome hidden w-[252px] shrink-0 overflow-hidden rounded-[26px] md:block">
         {sidebarContent}
       </aside>
 
       {mobileOpen ? (
         <div className="fixed inset-0 z-40 flex p-3 md:hidden">
           <div className="fixed inset-0 bg-black/30 backdrop-blur-sm" onClick={() => setMobileOpen(false)} />
-          <aside className="ios-glass relative z-10 w-[264px] max-w-[82vw] overflow-hidden rounded-[26px]">
+          <aside className="ios-chrome relative z-10 w-[264px] max-w-[82vw] overflow-hidden rounded-[26px]">
             <button
               type="button"
               aria-label="关闭菜单"
@@ -194,7 +194,7 @@ export default function AdminShell({
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col gap-3.5 overflow-hidden">
-        <header className="ios-glass flex h-15 shrink-0 items-center justify-between rounded-[22px] px-4 md:px-6">
+        <header className="ios-chrome flex h-15 shrink-0 items-center justify-between rounded-[22px] px-4 md:px-6">
           <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
@@ -204,11 +204,11 @@ export default function AdminShell({
             >
               <Menu className="h-4.5 w-4.5" />
             </button>
-            <h1 className="truncate text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">{pageTitle}</h1>
+            <h1 className="truncate text-[16px] font-semibold tracking-tight text-[var(--text-primary)]">{pageTitle}</h1>
           </div>
 
           <div className="flex items-center gap-2.5">
-            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3 py-1 text-xs font-medium text-[var(--status-success-text)] backdrop-blur-md">
+            <span className="inline-flex items-center gap-2 rounded-full border border-[var(--status-success-border)] bg-[var(--status-success-bg)] px-3 py-1 text-xs font-medium text-[var(--status-success-text)]">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-current opacity-60" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-current" />
@@ -220,7 +220,7 @@ export default function AdminShell({
               onClick={toggleTheme}
               aria-label="切换深浅色主题"
               title={theme === "dark" ? "切换浅色模式" : "切换深色模式"}
-              className="grid h-9 w-9 cursor-pointer place-items-center rounded-full border border-[var(--glass-border)] bg-[var(--glass-surface-strong)] text-[var(--text-secondary)] shadow-[var(--glass-shadow-sm)] backdrop-blur-md transition-all hover:scale-105 hover:text-[var(--text-primary)]"
+              className="grid h-9 w-9 cursor-pointer place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--glass-surface-strong)] text-[var(--text-secondary)] shadow-[var(--glass-shadow-sm)] transition-colors hover:text-[var(--text-primary)]"
             >
               {theme === "dark" ? <Sun className="h-4 w-4" strokeWidth={1.85} /> : <Moon className="h-4 w-4" strokeWidth={1.85} />}
             </button>
