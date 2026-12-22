@@ -201,7 +201,7 @@ export default function LogsPage() {
                             ) : null}
                           </td>
                           <td className="px-3.5 py-3 whitespace-nowrap text-xs text-[var(--text-secondary)]">{event.upstreamKeyName || "-"}</td>
-                          <td className="max-w-md px-3.5 py-3 whitespace-pre-wrap break-all font-mono text-xs text-[var(--text-secondary)]">
+                          <td className="max-w-md px-3.5 py-3 whitespace-pre-wrap break-all text-xs text-[var(--text-secondary)]">
                             {event.rawDetail || event.detail || "-"}
                           </td>
                         </tr>

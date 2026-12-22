@@ -7,6 +7,12 @@
 
 @custom-variant dark (&:is([data-theme="dark"] *, .dark *));
 
+@theme {
+  --font-sans: var(--font-inter);
+  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-space-grotesk);
+}
+
 :root,
 :root[data-theme="light"] {
   --bg-app: #eaf0fa;
@@ -212,9 +218,9 @@
 }
 
 @theme inline {
-  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-  --font-heading: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
-  --font-mono: "Cascadia Mono", "Consolas", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  --font-heading: var(--font-display);
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -240,23 +246,18 @@
     border-color: var(--border);
   }
   html {
-    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+    @apply font-sans;
     background-color: var(--bg-app);
     color: var(--text-primary);
   }
   body {
+    @apply antialiased;
+    font-family: var(--font-sans);
     background-color: var(--bg-app);
     background-image: var(--app-mesh);
     background-attachment: fixed;
     background-size: cover;
     color: var(--text-primary);
-  }
-}
-
-@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
-  body {
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
   }
 }
 
