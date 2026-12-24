@@ -205,9 +205,12 @@ func (g *Gateway) executeTranslatedCompatStream(
 			continue
 		}
 		if streamErr != nil {
-			// 流中途断开（idle timeout / 上游 reset 等）：
-			// translator.Finish() 已经在 relay 内部调用过；这里只补 diagnostics。
-			diagnostics.finalize("upstream_interrupted", streamErr.Error())
+			// 流中途断开（idle timeout / 上游 reset / 客户端取消等），不要误记为 success。
+			if ctx.Err() != nil || errors.Is(streamErr, context.Canceled) || errors.Is(streamErr, context.DeadlineExceeded) {
+				diagnostics.finalize("context_canceled", streamErr.Error())
+			} else {
+				diagnostics.finalize("upstream_interrupted", streamErr.Error())
+			}
 			recorded = true
 			recordUsageStats(false, usageAcc.totals(estTokens), time.Since(startedAt).Milliseconds())
 			return
@@ -356,7 +359,10 @@ func (g *Gateway) openUpstreamStream(ctx context.Context, cfg models.SystemConfi
 // errStreamEmptyContent 表示上游流式响应自然结束（EOF 或 [DONE]）但
 // 翻译器没有产出任何"有意义"的 delta；调用方可以据此切到下一个 key 重试，
 // 前提是 translator.Started() == false（也即头部还没写出）。
-var errStreamEmptyContent = errors.New("upstream stream returned empty content")
+var (
+	errStreamEmptyContent = errors.New("upstream stream returned empty content")
+	errStreamIdleTimeout  = errors.New("upstream stream idle timeout")
+)
 
 // streamRelayOptions 控制 relayOpenAIStream 的行为，便于按系统配置动态调整。
 type streamRelayOptions struct {
@@ -461,27 +467,22 @@ func relayOpenAIStream(ctx context.Context, body io.Reader, translator liveStrea
 				if keepAliveTicker != nil {
 					keepAliveTicker.Stop()
 				}
-				_ = flushData()
+				if err := flushData(); err != nil {
+					return err
+				}
 				if err := translator.Finish(); err != nil {
 					return err
 				}
 				if !translator.HasContent() && !translator.Started() {
 					return errStreamEmptyContent
 				}
-				return nil
+				return errStreamIdleTimeout
 			case <-ctx.Done():
 				idleTimer.Stop()
 				if keepAliveTicker != nil {
 					keepAliveTicker.Stop()
 				}
-				_ = flushData()
-				if err := translator.Finish(); err != nil {
-					return err
-				}
-				if !translator.HasContent() && !translator.Started() {
-					return errStreamEmptyContent
-				}
-				return nil
+				return ctx.Err()
 			}
 		}
 

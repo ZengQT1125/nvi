@@ -73,10 +73,12 @@ return selected_key
 		`)
 
 	LuaReleaseKey = redis.NewScript(`
-local c_key = "concurrency:" .. KEYS[1]
+local c_key = KEYS[1]
 local current = tonumber(redis.call("GET", c_key) or "0")
-if current > 0 then
+if current > 1 then
 	redis.call("DECR", c_key)
+else
+	redis.call("DEL", c_key)
 end
 return 1
 		`)
@@ -137,6 +139,10 @@ const (
 	// 上限避免单个高分 key 吸走全部流量。
 	healthMultiplierMin = 0.5
 	healthMultiplierMax = 2.0
+
+	keyLockTTLSeconds      = 60
+	keyLeaseHeartbeatEvery = 20 * time.Second
+	keyLeaseRedisOpTimeout = 3 * time.Second
 )
 
 type Stats struct {
@@ -154,29 +160,61 @@ type localKey struct {
 }
 
 type Scheduler struct {
-	client      *redis.Client
-	mu          sync.Mutex
-	active      []localKey
-	cooling     map[string]int64
+	client  *redis.Client
+	mu      sync.Mutex
+	updates chan struct{}
+	active  []localKey
+	cooling map[string]int64
 	// modelCooling 记录 (key, model) 维度的冷却，键为 key .. "|" .. model。
 	// 同模型 429 后冷却比 key 级更久，避免 60s 恢复后同一模型立刻又撞限流。
-	modelCooling map[string]int64
-	dead         map[string]struct{}
-	concurrency  map[string]int
+	modelCooling        map[string]int64
+	dead                map[string]struct{}
+	concurrency         map[string]int
+	leaseMu             sync.Mutex
+	leases              map[string]*leaseHeartbeat
+	leaseTTLSeconds     int
+	leaseHeartbeatEvery time.Duration
+}
+
+type leaseHeartbeat struct {
+	refs   int
+	cancel context.CancelFunc
 }
 
 func NewScheduler(client *redis.Client) *Scheduler {
 	return &Scheduler{
-		client:       client,
-		cooling:      make(map[string]int64),
-		modelCooling: make(map[string]int64),
-		dead:         make(map[string]struct{}),
-		concurrency:  make(map[string]int),
+		client:              client,
+		updates:             make(chan struct{}, 1),
+		cooling:             make(map[string]int64),
+		modelCooling:        make(map[string]int64),
+		dead:                make(map[string]struct{}),
+		concurrency:         make(map[string]int),
+		leases:              make(map[string]*leaseHeartbeat),
+		leaseTTLSeconds:     keyLockTTLSeconds,
+		leaseHeartbeatEvery: keyLeaseHeartbeatEvery,
 	}
 }
 
 func (s *Scheduler) Client() *redis.Client {
 	return s.client
+}
+
+// Updates 返回容量恢复通知；通知会被合并，调用方收到后应重新尝试 AcquireKey。
+func (s *Scheduler) Updates() <-chan struct{} {
+	if s == nil {
+		return nil
+	}
+	return s.updates
+}
+
+func (s *Scheduler) notifyUpdate() {
+	if s == nil || s.updates == nil {
+		return
+	}
+	select {
+	case s.updates <- struct{}{}:
+	default:
+	}
 }
 
 // AddKey 注册（或更新）一个上游 key 的**基础权重**。
@@ -193,6 +231,7 @@ func (s *Scheduler) AddKey(ctx context.Context, key string, weight float64) erro
 			if s.active[i].key == key {
 				s.active[i].baseWeight = weight
 				s.active[i].weight = weight * s.active[i].healthMult
+				s.notifyUpdate()
 				return nil
 			}
 		}
@@ -202,6 +241,7 @@ func (s *Scheduler) AddKey(ctx context.Context, key string, weight float64) erro
 			healthMult: 1.0,
 			weight:     weight,
 		})
+		s.notifyUpdate()
 		return nil
 	}
 	multiplier, err := s.healthMultiplier(ctx, key)
@@ -212,7 +252,11 @@ func (s *Scheduler) AddKey(ctx context.Context, key string, weight float64) erro
 	if err := s.client.HSet(ctx, keyBaseWeightHashKey, key, formatWeight(weight)).Err(); err != nil {
 		return err
 	}
-	return s.client.ZAdd(ctx, "nvidia:keys:active", redis.Z{Score: weight * multiplier, Member: key}).Err()
+	if err := s.client.ZAdd(ctx, "nvidia:keys:active", redis.Z{Score: weight * multiplier, Member: key}).Err(); err != nil {
+		return err
+	}
+	s.notifyUpdate()
+	return nil
 }
 
 // formatWeight 统一权重的存储格式，保证 HGet → ParseFloat 能无损往返。
@@ -353,7 +397,7 @@ func (s *Scheduler) AcquireKey(ctx context.Context, maxConcurrency int, model st
 	}
 	res, err := LuaAcquireKey.Run(ctx, s.client,
 		[]string{"nvidia:keys:active", "nvidia:keys:dead", "key_current_weight", "key_cooling", "model_cooling"},
-		maxConcurrency, 60, time.Now().Unix(), model).Result()
+		maxConcurrency, s.leaseTTLSeconds, time.Now().Unix(), model).Result()
 	if err == redis.Nil {
 		return "", nil
 	}
@@ -364,6 +408,7 @@ func (s *Scheduler) AcquireKey(ctx context.Context, maxConcurrency int, model st
 	if !ok || str == "" {
 		return "", nil
 	}
+	s.retainLease(str)
 	return str, nil
 }
 
@@ -422,7 +467,7 @@ func (s *Scheduler) TryAcquireSpecificKey(ctx context.Context, key string, maxCo
 	}
 	res, err := LuaTryAcquireSpecificKey.Run(ctx, s.client,
 		[]string{"nvidia:keys:active", "nvidia:keys:dead", "key_cooling", "model_cooling"},
-		key, maxConcurrency, 60, time.Now().Unix(), model).Result()
+		key, maxConcurrency, s.leaseTTLSeconds, time.Now().Unix(), model).Result()
 	if err == redis.Nil {
 		return false, nil
 	}
@@ -431,9 +476,17 @@ func (s *Scheduler) TryAcquireSpecificKey(ctx context.Context, key string, maxCo
 	}
 	switch v := res.(type) {
 	case int64:
-		return v > 0, nil
+		acquired := v > 0
+		if acquired {
+			s.retainLease(key)
+		}
+		return acquired, nil
 	case string:
-		return strings.TrimSpace(v) == "1", nil
+		acquired := strings.TrimSpace(v) == "1"
+		if acquired {
+			s.retainLease(key)
+		}
+		return acquired, nil
 	default:
 		return false, nil
 	}
@@ -445,13 +498,79 @@ func (s *Scheduler) ReleaseKey(ctx context.Context, key string) error {
 	}
 	if s.client == nil {
 		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.concurrency[key] > 0 {
-			s.concurrency[key]--
+		if count := s.concurrency[key]; count > 1 {
+			s.concurrency[key] = count - 1
+		} else {
+			delete(s.concurrency, key)
 		}
+		s.mu.Unlock()
+		s.notifyUpdate()
 		return nil
 	}
-	return LuaReleaseKey.Run(ctx, s.client, []string{key}).Err()
+	s.releaseLeaseHeartbeat(key)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	// 请求取消后也必须归还并发槽位，否则要等租约 TTL 到期才会恢复。
+	releaseCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), keyLeaseRedisOpTimeout)
+	defer cancel()
+	if err := LuaReleaseKey.Run(releaseCtx, s.client, []string{"concurrency:" + key}).Err(); err != nil {
+		return err
+	}
+	s.notifyUpdate()
+	return nil
+}
+
+func (s *Scheduler) retainLease(key string) {
+	if s == nil || s.client == nil || key == "" {
+		return
+	}
+	s.leaseMu.Lock()
+	if s.leases == nil {
+		s.leases = make(map[string]*leaseHeartbeat)
+	}
+	if lease := s.leases[key]; lease != nil {
+		lease.refs++
+		s.leaseMu.Unlock()
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	s.leases[key] = &leaseHeartbeat{refs: 1, cancel: cancel}
+	s.leaseMu.Unlock()
+	go s.runLeaseHeartbeat(ctx, key)
+}
+
+func (s *Scheduler) releaseLeaseHeartbeat(key string) {
+	if s == nil || s.client == nil || key == "" {
+		return
+	}
+	s.leaseMu.Lock()
+	defer s.leaseMu.Unlock()
+	lease := s.leases[key]
+	if lease == nil {
+		return
+	}
+	lease.refs--
+	if lease.refs <= 0 {
+		lease.cancel()
+		delete(s.leases, key)
+	}
+}
+
+func (s *Scheduler) runLeaseHeartbeat(ctx context.Context, key string) {
+	ticker := time.NewTicker(s.leaseHeartbeatEvery)
+	defer ticker.Stop()
+	concurrencyKey := "concurrency:" + key
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			refreshCtx, cancel := context.WithTimeout(context.Background(), keyLeaseRedisOpTimeout)
+			_ = s.client.Expire(refreshCtx, concurrencyKey, time.Duration(s.leaseTTLSeconds)*time.Second).Err()
+			cancel()
+		}
+	}
 }
 
 func (s *Scheduler) MarkCooling(ctx context.Context, key string, duration time.Duration) error {
@@ -501,9 +620,7 @@ func (s *Scheduler) MarkDead(ctx context.Context, key string) error {
 				break
 			}
 		}
-		// 同步清掉并发计数，否则一旦标记 Dead，对应槽位会被永远占用，
-		// 影响后续 RestoreRecoverableStatuses 把它重新拉回 Active 时的容量判定。
-		delete(s.concurrency, key)
+		// 并发计数保留到在途请求 ReleaseKey；这里只禁止新请求选中它。
 		return nil
 	}
 	if err := s.client.SAdd(ctx, "nvidia:keys:dead", key).Err(); err != nil {
@@ -524,35 +641,29 @@ func (s *Scheduler) Reset(ctx context.Context) error {
 		defer s.mu.Unlock()
 		s.active = nil
 		s.dead = make(map[string]struct{})
-		s.concurrency = make(map[string]int)
+		// 保留在途请求的并发计数，避免周期刷新后超额分配同一上游 key。
+		if s.concurrency == nil {
+			s.concurrency = make(map[string]int)
+		}
 		// 保留 cooling / modelCooling：冷却状态跨 Reset 存活。
 		// 否则 Prober 恢复 key 后 Reset 会把冷却清掉，同一模型立刻又撞限流。
+		s.notifyUpdate()
 		return nil
 	}
-	keys, err := s.client.ZRange(ctx, "nvidia:keys:active", 0, -1).Result()
-	if err != nil {
+	// 注意：key_cooling / model_cooling 故意不在删除列表里，冷却状态跨 Reset 存活。
+	// concurrency:* 同样保留：在途请求仍占用槽位，归还时由 ReleaseKey 递减。
+	// key_base_weight / key_health_mult 则一并清除：基础权重会在紧随其后的 AddKey 里重建，
+	// 健康乘数由 30 秒一次的后台评估循环在下一轮重新写入（最多 30 秒无乘数倾斜，可接受），
+	// 这样也避免已删除 key 在两个 Hash 里留下永久残留。
+	redisKeys := []string{"nvidia:keys:active", "nvidia:keys:dead", "key_current_weight", keyBaseWeightHashKey, keyHealthMultHashKey}
+	if err := s.client.Del(ctx, redisKeys...).Err(); err != nil {
 		if isRedisUnavailable(err) {
+			s.notifyUpdate()
 			return nil
 		}
 		return err
 	}
-	redisKeys := make([]string, 0, len(keys)+5)
-	// 注意：key_cooling / model_cooling 故意不在删除列表里，冷却状态跨 Reset 存活。
-	// key_base_weight / key_health_mult 则一并清除：基础权重会在紧随其后的 AddKey 里重建，
-	// 健康乘数由 30 秒一次的后台评估循环在下一轮重新写入（最多 30 秒无乘数倾斜，可接受），
-	// 这样也避免已删除 key 在两个 Hash 里留下永久残留。
-	redisKeys = append(redisKeys, "nvidia:keys:active", "nvidia:keys:dead", "key_current_weight", keyBaseWeightHashKey, keyHealthMultHashKey)
-	for _, key := range keys {
-		redisKeys = append(redisKeys, "concurrency:"+key)
-	}
-	if len(redisKeys) > 0 {
-		if err := s.client.Del(ctx, redisKeys...).Err(); err != nil {
-			if isRedisUnavailable(err) {
-				return nil
-			}
-			return err
-		}
-	}
+	s.notifyUpdate()
 	return nil
 }
 

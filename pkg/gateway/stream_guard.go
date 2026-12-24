@@ -157,3 +157,32 @@ func isOpenAIChatCompletionEmpty(body []byte) bool {
 func openAIStreamBytesContainDone(data []byte) bool {
 	return bytes.Contains(data, []byte("data: [DONE]")) || bytes.Contains(data, []byte("data:[DONE]"))
 }
+
+// streamDoneTracker 只保留末尾 64 字节用于跨 chunk 识别 DONE，避免为非缓存流保存完整响应。
+type streamDoneTracker struct {
+	tail  []byte
+	found bool
+}
+
+func (t *streamDoneTracker) consume(chunk []byte) {
+	if t == nil || t.found || len(chunk) == 0 {
+		return
+	}
+	const maxTail = 64
+	if len(chunk) >= maxTail {
+		t.tail = append(t.tail[:0], chunk[len(chunk)-maxTail:]...)
+	} else {
+		t.tail = append(t.tail, chunk...)
+		if len(t.tail) > maxTail {
+			copy(t.tail, t.tail[len(t.tail)-maxTail:])
+			t.tail = t.tail[:maxTail]
+		}
+	}
+	if openAIStreamBytesContainDone(t.tail) {
+		t.found = true
+	}
+}
+
+func (t *streamDoneTracker) containsDone() bool {
+	return t != nil && (t.found || openAIStreamBytesContainDone(t.tail))
+}

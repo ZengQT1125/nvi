@@ -114,11 +114,13 @@ func (g *Gateway) acquireKeyWithQueue(ctx context.Context, w http.ResponseWriter
 	if maxConcurrency <= 0 {
 		maxConcurrency = 3
 	}
-	timeout := time.After(45 * time.Second)
+	timeout := time.NewTimer(45 * time.Second)
+	defer timeout.Stop()
 	keepAliveTicker := time.NewTicker(15 * time.Second)
 	defer keepAliveTicker.Stop()
-	pollTicker := time.NewTicker(500 * time.Millisecond)
+	pollTicker := time.NewTicker(time.Second)
 	defer pollTicker.Stop()
+	updates := g.scheduler.Updates()
 
 	headersSent := false
 	recoveryAttempted := false
@@ -154,7 +156,7 @@ func (g *Gateway) acquireKeyWithQueue(ctx context.Context, w http.ResponseWriter
 		case <-ctx.Done():
 			recordUpstreamRuntimeEvent(operation, "request_cancelled", "", false, 0, ctx.Err().Error())
 			return "", ctx.Err()
-		case <-timeout:
+		case <-timeout.C:
 			recordUpstreamRuntimeEvent(operation, "queue_timeout", "", false, 503, "上游池中没有可用的 NVIDIA 官方 Key")
 			return "", fmt.Errorf("queue timeout")
 		case <-keepAliveTicker.C:
@@ -162,6 +164,7 @@ func (g *Gateway) acquireKeyWithQueue(ctx context.Context, w http.ResponseWriter
 				_, _ = w.Write([]byte(": keep-alive\n\n"))
 				flusher.Flush()
 			}
+		case <-updates:
 		case <-pollTicker.C:
 		}
 	}
@@ -627,46 +630,38 @@ func (g *Gateway) executeOpenAIStream(ctx context.Context, w http.ResponseWriter
 		if chunkReadTimeout <= 0 {
 			chunkReadTimeout = time.Duration(models.DefaultStreamIdleTimeoutSec) * time.Second
 		}
-		keepAliveInterval := time.Duration(cfg.StreamKeepAliveSec) * time.Second
-		var keepAliveTicker *time.Ticker
-		keepAliveDone := make(chan struct{})
-		if keepAliveInterval > 0 && canFlush {
-			keepAliveTicker = time.NewTicker(keepAliveInterval)
-			go func() {
-				for {
-					select {
-					case <-keepAliveDone:
-						return
-					case <-keepAliveTicker.C:
-						// SSE 注释帧：客户端会忽略，但能让中间链路保持活跃，避免长时间无字节传输被 CDN/代理 RST。
-						_, _ = w.Write([]byte(": keep-alive\n\n"))
-						flusher.Flush()
-					}
-				}
-			}()
+		var keepAliveInterval time.Duration
+		if canFlush {
+			keepAliveInterval = time.Duration(cfg.StreamKeepAliveSec) * time.Second
 		}
-		// drainOpenAIChunks 已经处理了 buf 所有权 + goroutine 退出，
-		// 上层只需要决定每个 chunk 怎么写出、以及结束态怎么补帧。
-		drainResult := drainOpenAIChunks(ctx, reader, resp.Body, chunkReadTimeout, func(chunk []byte) bool {
-			_, _ = w.Write(chunk)
-			responseBuffer.Write(chunk)
+		var doneTracker streamDoneTracker
+		var streamUsage openAIStreamUsageTracker
+		// 数据与心跳统一在 drainOpenAIChunks 的主循环写客户端，避免并发写 ResponseWriter。
+		drainResult := drainOpenAIChunks(ctx, reader, resp.Body, chunkReadTimeout, keepAliveInterval, func() bool {
+			_, err := w.Write([]byte(": keep-alive\n\n"))
 			if canFlush {
 				flusher.Flush()
 			}
-			return true
+			return err == nil
+		}, func(chunk []byte) bool {
+			_, writeErr := w.Write(chunk)
+			if cacheEnabled {
+				responseBuffer.Write(chunk)
+			}
+			doneTracker.consume(chunk)
+			streamUsage.consume(chunk)
+			if canFlush {
+				flusher.Flush()
+			}
+			return writeErr == nil
 		})
-		// 流读完后停止心跳 goroutine（如果有）。
-		if keepAliveTicker != nil {
-			keepAliveTicker.Stop()
-			close(keepAliveDone)
-		}
 		switch drainResult {
 		case drainEOF:
 			// 正常 EOF，不补帧。
 		case drainIdleTimeout:
 			streamInterrupted = true
 			recordUpstreamRuntimeEvent("chat.stream", "chunk_read_timeout", key, false, 0, "上游流式传输中途静默超时，已主动终止")
-			if !openAIStreamBytesContainDone(responseBuffer.Bytes()) {
+			if !doneTracker.containsDone() {
 				_, _ = w.Write([]byte("\n\ndata: {\"id\":\"chatcmpl-interrupted\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 			}
 			if canFlush {
@@ -675,7 +670,7 @@ func (g *Gateway) executeOpenAIStream(ctx context.Context, w http.ResponseWriter
 		case drainUpstreamErr:
 			streamInterrupted = true
 			recordUpstreamRuntimeEvent("chat.stream", "upstream_error", key, false, 0, "上游流式传输中途出错")
-			if !openAIStreamBytesContainDone(responseBuffer.Bytes()) {
+			if !doneTracker.containsDone() {
 				_, _ = w.Write([]byte("\n\ndata: {\"id\":\"chatcmpl-interrupted\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"))
 			}
 			if canFlush {
@@ -693,7 +688,7 @@ func (g *Gateway) executeOpenAIStream(ctx context.Context, w http.ResponseWriter
 		if err := g.usageTracker.Record(ctx, masterKey, estTokens); err == nil {
 			incrementQuota(masterKey, estTokens)
 		}
-		if cacheEnabled && responseBuffer.Len() > 0 && !streamInterrupted && openAIStreamBytesContainDone(responseBuffer.Bytes()) {
+		if cacheEnabled && responseBuffer.Len() > 0 && !streamInterrupted && doneTracker.containsDone() {
 			_ = g.cache.Set(ctx, model, promptStr, responseBuffer.String(), 24*time.Hour)
 		}
 		// 注意：此处不能再写响应头，headers 已经在循环里通过 WriteHeader(200) 写出去了。
@@ -705,7 +700,7 @@ func (g *Gateway) executeOpenAIStream(ctx context.Context, w http.ResponseWriter
 			diagnostics.finalize("success", "")
 		}
 		recorded = true
-		recordUsageStats(!streamInterrupted, parseOpenAIStreamUsageText(responseBuffer.Bytes(), estTokens), time.Since(startedAt).Milliseconds())
+		recordUsageStats(!streamInterrupted, streamUsage.totals(estTokens), time.Since(startedAt).Milliseconds())
 		return
 	}
 	// 所有重试耗尽：根据 SilentFallbackOnExhaustion 决定假流 vs 真错误。
@@ -937,11 +932,15 @@ func (g *Gateway) markModelCooling(ctx context.Context, key, model, retryAfter s
 }
 
 func setStreamFlag(body []byte, stream bool) []byte {
-	payload := map[string]any{}
-	if err := json.Unmarshal(body, &payload); err != nil {
+	payload := make(map[string]json.RawMessage)
+	if err := json.Unmarshal(body, &payload); err != nil || payload == nil {
 		return body
 	}
-	payload["stream"] = stream
+	encodedStream, err := json.Marshal(stream)
+	if err != nil {
+		return body
+	}
+	payload["stream"] = encodedStream
 	updated, err := json.Marshal(payload)
 	if err != nil {
 		return body
