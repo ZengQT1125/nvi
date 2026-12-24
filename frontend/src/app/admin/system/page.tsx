@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Copy, Save } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import useSWR from "swr";
+import { Check, Copy, RefreshCw, Save, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -29,7 +30,24 @@ interface SystemConfig {
   enableGemini: boolean;
   anonymousAccess: boolean;
   paramOverrides: string;
+  paramOverridesExcludedModels: string[];
 }
+
+type UpstreamModelsResponse = {
+  generatedAt?: string;
+  models?: Array<{ id?: string }>;
+  cached?: boolean;
+  warning?: string;
+};
+
+const fetcher = async (url: string) => {
+  const res = await fetch(url, { cache: "no-store" });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    throw new Error(data?.error || "request_failed");
+  }
+  return data;
+};
 
 const defaultConfig: SystemConfig = {
   upstreamBaseURL: "https://integrate.api.nvidia.com/v1",
@@ -50,7 +68,17 @@ const defaultConfig: SystemConfig = {
   enableGemini: true,
   anonymousAccess: false,
   paramOverrides: "",
+  paramOverridesExcludedModels: [],
 };
+
+function normalizeConfig(raw: Partial<SystemConfig> | null | undefined): SystemConfig {
+  return {
+    ...defaultConfig,
+    ...raw,
+    bypassProxyModels: Array.isArray(raw?.bypassProxyModels) ? raw.bypassProxyModels : [],
+    paramOverridesExcludedModels: Array.isArray(raw?.paramOverridesExcludedModels) ? raw.paramOverridesExcludedModels : [],
+  };
+}
 
 const apiRoutes = [
   { label: "OpenAI Models", path: "/v1/models" },
@@ -100,6 +128,13 @@ export default function SystemConfigPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
+  const [modelSearch, setModelSearch] = useState("");
+  const {
+    data: upstreamModels,
+    error: upstreamModelsError,
+    isLoading: upstreamModelsLoading,
+    mutate: mutateUpstreamModels,
+  } = useSWR<UpstreamModelsResponse>("/api/upstream/models", fetcher, { refreshInterval: 600000 });
 
   useEffect(() => {
     const load = async () => {
@@ -110,7 +145,7 @@ export default function SystemConfigPage() {
           setError(configData?.error || "读取系统设置失败。");
           return;
         }
-        setConfig({ ...defaultConfig, ...configData });
+        setConfig(normalizeConfig(configData));
         setBypassText(joinModelList(configData?.bypassProxyModels));
       } catch {
         setError("读取系统设置失败。");
@@ -125,8 +160,48 @@ export default function SystemConfigPage() {
     setConfig((current) => ({ ...current, [key]: value }));
   };
 
+  const excludedModels = config.paramOverridesExcludedModels;
+  const excludedSet = useMemo(() => new Set(excludedModels), [excludedModels]);
+  const upstreamModelIds = useMemo(
+    () =>
+      Array.from(
+        new Set((upstreamModels?.models ?? []).map((item) => (item.id ?? "").trim()).filter(Boolean)),
+      ).sort((a, b) => a.localeCompare(b)),
+    [upstreamModels],
+  );
+  const upstreamModelIdSet = useMemo(() => new Set(upstreamModelIds), [upstreamModelIds]);
+  const allModelIds = useMemo(
+    () => Array.from(new Set([...upstreamModelIds, ...excludedModels])).sort((a, b) => a.localeCompare(b)),
+    [upstreamModelIds, excludedModels],
+  );
+  const filteredModelIds = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return allModelIds;
+    return allModelIds.filter((id) => id.toLowerCase().includes(q));
+  }, [allModelIds, modelSearch]);
+
+  const toggleExcludedModel = (modelId: string, checked: boolean) => {
+    setConfig((current) => {
+      const currentList = current.paramOverridesExcludedModels;
+      const nextList = checked
+        ? currentList.includes(modelId)
+          ? currentList
+          : [...currentList, modelId]
+        : currentList.filter((id) => id !== modelId);
+      return { ...current, paramOverridesExcludedModels: nextList };
+    });
+  };
+
+  const clearExcludedModels = () => {
+    setConfig((current) => ({ ...current, paramOverridesExcludedModels: [] }));
+  };
+
   const saveConfig = async (nextConfig: SystemConfig, successMessage?: string) => {
-    const payload: Record<string, unknown> = { ...nextConfig, bypassProxyModels: parseModelList(bypassText) };
+    const payload: Record<string, unknown> = {
+      ...nextConfig,
+      bypassProxyModels: parseModelList(bypassText),
+      paramOverridesExcludedModels: nextConfig.paramOverridesExcludedModels,
+    };
     const res = await fetch("/api/system/config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -136,7 +211,7 @@ export default function SystemConfigPage() {
     if (!res.ok) {
       throw new Error(data?.error || "保存失败。");
     }
-    const normalized = { ...defaultConfig, ...(data?.config || nextConfig) };
+    const normalized = normalizeConfig(data?.config || nextConfig);
     setConfig(normalized);
     setBypassText(joinModelList(normalized.bypassProxyModels));
     setMessage(successMessage || data?.message || "系统设置已保存。");
@@ -330,6 +405,101 @@ export default function SystemConfigPage() {
               />
               <span className="block text-[11px] text-[var(--text-tertiary)]">对话请求缺省补全，客户端已传字段优先</span>
             </label>
+
+            <div className="space-y-3 rounded-[16px] border border-[var(--glass-inner-border)] bg-[var(--glass-muted)] p-3.5">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-[var(--text-secondary)]">参数覆盖黑名单模型</div>
+                  <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
+                    勾选的模型不合并上面的默认参数覆盖；未勾选的模型照常生效。
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void mutateUpstreamModels()}
+                  disabled={upstreamModelsLoading}
+                >
+                  <RefreshCw className={upstreamModelsLoading ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />
+                  {upstreamModelsLoading ? "同步中..." : "刷新模型列表"}
+                </Button>
+              </div>
+
+              {upstreamModelsError ? (
+                <div className="rounded-[12px] border border-[var(--status-danger-border)] bg-[var(--status-danger-bg)] px-3 py-2 text-[11px] text-[var(--status-danger-text)]">
+                  读取上游模型目录失败：{upstreamModelsError instanceof Error ? upstreamModelsError.message : String(upstreamModelsError)}
+                </div>
+              ) : null}
+              {upstreamModels?.cached && upstreamModels.warning ? (
+                <div className="rounded-[12px] border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] px-3 py-2 text-[11px] text-[var(--status-warning-text)]">
+                  实时拉取失败，当前为缓存目录（{upstreamModels.warning}）
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-[var(--text-tertiary)]" />
+                  <Input
+                    value={modelSearch}
+                    onChange={(e) => setModelSearch(e.target.value)}
+                    placeholder="搜索模型 ID"
+                    className="h-8 pl-8 text-xs"
+                    disabled={loading}
+                  />
+                </div>
+                <span className="shrink-0 text-[11px] text-[var(--text-tertiary)]">
+                  已选 {excludedModels.length} 个
+                  {upstreamModels?.generatedAt ? ` · 同步于 ${new Date(upstreamModels.generatedAt).toLocaleTimeString()}` : ""}
+                </span>
+                {excludedModels.length > 0 ? (
+                  <Button type="button" variant="ghost" size="sm" onClick={clearExcludedModels} disabled={loading}>
+                    清空已选
+                  </Button>
+                ) : null}
+              </div>
+
+              {filteredModelIds.length === 0 ? (
+                <div className="rounded-[12px] border border-dashed border-[var(--border-strong)] px-3 py-5 text-center text-xs text-[var(--text-tertiary)]">
+                  {upstreamModelsLoading
+                    ? "正在同步上游模型..."
+                    : modelSearch.trim()
+                      ? "没有匹配的模型"
+                      : "暂无可用模型，请检查上游 Key 或稍后重试"}
+                </div>
+              ) : (
+                <div className="grid max-h-64 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {filteredModelIds.map((modelId) => {
+                    const checked = excludedSet.has(modelId);
+                    const inCatalog = upstreamModelIdSet.has(modelId);
+                    return (
+                      <label
+                        key={modelId}
+                        title={modelId}
+                        className={`flex cursor-pointer items-center gap-2 rounded-[12px] border px-3 py-2 font-mono text-xs transition-colors ${
+                          checked
+                            ? "border-[var(--primary)] bg-[var(--bg-selected)] font-medium text-[var(--primary)] shadow-[inset_0_1px_0_var(--glass-specular)]"
+                            : "border-[var(--glass-inner-border)] bg-[var(--glass-surface-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => toggleExcludedModel(modelId, e.target.checked)}
+                          disabled={loading}
+                          className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--primary)]"
+                        />
+                        <span className="truncate">{modelId}</span>
+                        {!inCatalog ? (
+                          <span className="ml-auto shrink-0 font-sans text-[10px] text-[var(--text-tertiary)]">不在当前列表</span>
+                        ) : null}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="text-[11px] text-[var(--text-tertiary)]">模型列表同步自上游目录，保存设置后立即生效。</div>
+            </div>
           </CardContent>
         </Card>
 

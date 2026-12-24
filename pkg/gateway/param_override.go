@@ -55,8 +55,8 @@ func ParseParamOverrides(raw string) (map[string]any, error) {
 }
 
 // applyParamOverrides 把参数覆盖作为默认值合并进上游请求体。
-// 配置为空或非法、请求体不是 JSON 对象时原样返回，保证不影响正常转发。
-func applyParamOverrides(rawOverrides string, body []byte) []byte {
+// 配置为空或非法、请求体不是 JSON 对象、或模型命中黑名单时原样返回，保证不影响正常转发。
+func applyParamOverrides(rawOverrides string, excludedModels []string, body []byte) []byte {
 	overrides, err := ParseParamOverrides(rawOverrides)
 	if err != nil || len(overrides) == 0 {
 		return body
@@ -66,6 +66,10 @@ func applyParamOverrides(rawOverrides string, body []byte) []byte {
 	decoder.UseNumber()
 	var payload map[string]any
 	if err := decoder.Decode(&payload); err != nil || payload == nil {
+		return body
+	}
+	model, _ := payload["model"].(string)
+	if modelListContainsFold(excludedModels, model) {
 		return body
 	}
 

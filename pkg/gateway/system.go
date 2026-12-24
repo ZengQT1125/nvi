@@ -47,18 +47,23 @@ func buildUpstreamURL(cfg models.SystemConfig, endpointPath, model string) strin
 	return u.String()
 }
 
-// modelIsBypassed 判断模型是否在放行列表里（忽略大小写与首尾空白）。
-func modelIsBypassed(cfg models.SystemConfig, model string) bool {
+// modelListContainsFold 判断模型是否在列表里（忽略大小写与首尾空白）。
+func modelListContainsFold(candidates []string, model string) bool {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return false
 	}
-	for _, candidate := range cfg.BypassProxyModels {
+	for _, candidate := range candidates {
 		if strings.EqualFold(strings.TrimSpace(candidate), model) {
 			return true
 		}
 	}
 	return false
+}
+
+// modelIsBypassed 判断模型是否在放行列表里。
+func modelIsBypassed(cfg models.SystemConfig, model string) bool {
+	return modelListContainsFold(cfg.BypassProxyModels, model)
 }
 
 func protocolEnabled(cfg models.SystemConfig, protocol string) bool {

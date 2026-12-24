@@ -68,6 +68,8 @@ type systemConfigResponse struct {
 	BypassProxyModels []string `json:"bypassProxyModels"`
 	// ParamOverrides 是转发上游前合并进请求体的参数覆盖（JSON 对象字符串）。
 	ParamOverrides string `json:"paramOverrides"`
+	// ParamOverridesExcludedModels 是参数覆盖黑名单，命中的模型不合并 ParamOverrides。
+	ParamOverridesExcludedModels []string `json:"paramOverridesExcludedModels"`
 }
 
 type updateSystemConfigRequest struct {
@@ -90,6 +92,8 @@ type updateSystemConfigRequest struct {
 	BypassProxyModels *[]string `json:"bypassProxyModels"`
 	// ParamOverrides 是转发上游前合并进请求体的参数覆盖（JSON 对象字符串）。
 	ParamOverrides *string `json:"paramOverrides"`
+	// ParamOverridesExcludedModels 是参数覆盖黑名单，命中的模型不合并 ParamOverrides。
+	ParamOverridesExcludedModels *[]string `json:"paramOverridesExcludedModels"`
 }
 
 func AddAPIKey(sched *scheduler.Scheduler) fiber.Handler {
@@ -493,6 +497,9 @@ func UpdateSystemConfig(sched *scheduler.Scheduler) fiber.Handler {
 			if req.ParamOverrides != nil {
 				cfg.ParamOverrides = strings.TrimSpace(*req.ParamOverrides)
 			}
+			if req.ParamOverridesExcludedModels != nil {
+				cfg.ParamOverridesExcludedModels = *req.ParamOverridesExcludedModels
+			}
 			if req.SchedulerStrategy != nil {
 				cfg.SchedulerStrategy = strings.TrimSpace(*req.SchedulerStrategy)
 			}
@@ -558,24 +565,25 @@ func UpdateSystemConfig(sched *scheduler.Scheduler) fiber.Handler {
 func newSystemConfigResponse(cfg models.SystemConfig) systemConfigResponse {
 	cfg = models.NormalizeSystemConfig(cfg)
 	return systemConfigResponse{
-		UpstreamBaseURL:         cfg.UpstreamBaseURL,
-		SchedulerStrategy:       cfg.SchedulerStrategy,
-		MaxRetries:              cfg.MaxRetries,
-		MaxConcurrency:          cfg.MaxConcurrency,
-		RequestTimeoutSecond:    cfg.RequestTimeoutSecond,
-		GatewayBaseURL:          gatewayBaseURL(),
-		FirstByteTimeoutMs:      cfg.FirstByteTimeoutMs,
-		HealthProbeTimeoutSec:   cfg.HealthProbeTimeoutSec,
-		StreamIdleTimeoutSec:    cfg.StreamIdleTimeoutSec,
-		StreamKeepAliveSec:      cfg.StreamKeepAliveSec,
-		TransportRetryCount:     cfg.TransportRetryCount,
-		TransportRetryBackoffMs: cfg.TransportRetryBackoffMs,
-		EnableOpenAI:            cfg.EnableOpenAI,
-		EnableClaude:            cfg.EnableClaude,
-		EnableGemini:            cfg.EnableGemini,
-		AnonymousAccess:         cfg.AnonymousAccess,
-		BypassProxyModels:       cfg.BypassProxyModels,
-		ParamOverrides:          cfg.ParamOverrides,
+		UpstreamBaseURL:              cfg.UpstreamBaseURL,
+		SchedulerStrategy:            cfg.SchedulerStrategy,
+		MaxRetries:                   cfg.MaxRetries,
+		MaxConcurrency:               cfg.MaxConcurrency,
+		RequestTimeoutSecond:         cfg.RequestTimeoutSecond,
+		GatewayBaseURL:               gatewayBaseURL(),
+		FirstByteTimeoutMs:           cfg.FirstByteTimeoutMs,
+		HealthProbeTimeoutSec:        cfg.HealthProbeTimeoutSec,
+		StreamIdleTimeoutSec:         cfg.StreamIdleTimeoutSec,
+		StreamKeepAliveSec:           cfg.StreamKeepAliveSec,
+		TransportRetryCount:          cfg.TransportRetryCount,
+		TransportRetryBackoffMs:      cfg.TransportRetryBackoffMs,
+		EnableOpenAI:                 cfg.EnableOpenAI,
+		EnableClaude:                 cfg.EnableClaude,
+		EnableGemini:                 cfg.EnableGemini,
+		AnonymousAccess:              cfg.AnonymousAccess,
+		BypassProxyModels:            cfg.BypassProxyModels,
+		ParamOverrides:               cfg.ParamOverrides,
+		ParamOverridesExcludedModels: cfg.ParamOverridesExcludedModels,
 	}
 }
 
@@ -672,8 +680,9 @@ func newAPIKeyResponse(key models.APIKey) apiKeyResponse {
 }
 
 // GatewayVersion 由构建流程注入，可在编译时通过 -ldflags 覆盖：
-//   go build -ldflags "-X nvidia-api-gateway/pkg/gateway.GatewayVersion=v1.2.3" ./main.go
-var GatewayVersion = "v4.8.2"
+//
+//	go build -ldflags "-X nvidia-api-gateway/pkg/gateway.GatewayVersion=v1.2.3" ./main.go
+var GatewayVersion = "v4.9.0"
 
 // AdminVersion 供管理后台显示后端版本号。
 // 该路由挂在 /admin 组内，已由 AdminAuthMiddleware 校验 X-Admin-Token。
