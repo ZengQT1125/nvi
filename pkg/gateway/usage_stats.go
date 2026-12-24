@@ -45,6 +45,7 @@ type persistedUsageStats struct {
 type usageStatsStore struct {
 	mu       sync.Mutex
 	loaded   bool
+	filePath string
 	buckets  map[int64]*usageHourBucket
 	dirty    bool
 	flushing bool
@@ -260,7 +261,7 @@ func (s *usageStatsStore) flushLoop() {
 			return
 		}
 		s.dirty = false
-		path := db.UsageStatsFilePath()
+		path := s.filePath
 		encoded, err := s.marshalLocked()
 		s.mu.Unlock()
 		if path != "" && err == nil {
@@ -295,10 +296,11 @@ func (s *usageStatsStore) ensureLoadedLocked() {
 		return
 	}
 	s.loaded = true
+	s.filePath = db.UsageStatsFilePath()
 	if s.buckets == nil {
 		s.buckets = make(map[int64]*usageHourBucket)
 	}
-	path := db.UsageStatsFilePath()
+	path := s.filePath
 	if path == "" {
 		return
 	}

@@ -7,10 +7,13 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"nvidia-api-gateway/pkg/db"
 	"nvidia-api-gateway/pkg/models"
 )
 
@@ -285,5 +288,46 @@ func TestRelayOpenAIStreamPropagatesContextCancellation(t *testing.T) {
 	}
 	if translator.finishCount != 0 {
 		t.Fatalf("canceled stream emitted clean Finish: %d", translator.finishCount)
+	}
+}
+
+func TestUsageStatsFlushStaysOnOriginalStorePath(t *testing.T) {
+	base := t.TempDir()
+	storeA := filepath.Join(base, "a", "gateway.json")
+	storeB := filepath.Join(base, "b", "gateway.json")
+	db.InitDB(storeA)
+	expectedPath := db.UsageStatsFilePath()
+
+	s := &usageStatsStore{}
+	s.mu.Lock()
+	s.ensureLoadedLocked()
+	bucketStart := time.Now().Truncate(time.Hour).Unix()
+	s.buckets[bucketStart] = &usageHourBucket{BucketStart: bucketStart, Requests: 1}
+	s.dirty = true
+	s.flushing = true
+	s.mu.Unlock()
+
+	db.InitDB(storeB)
+	storeBUsagePath := db.UsageStatsFilePath()
+	done := make(chan struct{})
+	go func() {
+		s.flushLoop()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("usage flush did not finish")
+	}
+
+	data, err := os.ReadFile(expectedPath)
+	if err != nil {
+		t.Fatalf("original usage file was not written: %v", err)
+	}
+	if !bytes.Contains(data, []byte(`"bucketStart"`)) {
+		t.Fatalf("unexpected usage payload: %s", data)
+	}
+	if _, err := os.Stat(storeBUsagePath); !os.IsNotExist(err) {
+		t.Fatalf("old store wrote into new store path %s (err=%v)", storeBUsagePath, err)
 	}
 }

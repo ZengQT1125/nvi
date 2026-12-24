@@ -16,12 +16,12 @@ import (
 )
 
 type Store struct {
-	APIKeys     []models.APIKey     `json:"api_keys"`
-	MasterKeys  []models.MasterKey   `json:"master_keys"`
+	APIKeys      []models.APIKey     `json:"api_keys"`
+	MasterKeys   []models.MasterKey  `json:"master_keys"`
 	SystemConfig models.SystemConfig `json:"system_config"`
-	HealthState json.RawMessage      `json:"health_state,omitempty"`
-	NextAPIID   uint                 `json:"next_api_id"`
-	NextMKID    uint                 `json:"next_master_key_id"`
+	HealthState  json.RawMessage     `json:"health_state,omitempty"`
+	NextAPIID    uint                `json:"next_api_id"`
+	NextMKID     uint                `json:"next_master_key_id"`
 }
 
 type jsonListFile[T any] struct {
@@ -52,15 +52,22 @@ func InitDB(dsn string) {
 	if strings.TrimSpace(dsn) == "" {
 		dsn = utils.ResolveGatewayStoreDir()
 	}
-	dataDir, storeDir, legacyStoreSrc = resolveStoreLocation(dsn)
+	resolvedDataDir, resolvedStoreDir, resolvedLegacySrc := resolveStoreLocation(dsn)
+
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	dataDir, storeDir, legacyStoreSrc = resolvedDataDir, resolvedStoreDir, resolvedLegacySrc
+	// 切换存储目录时立即失效旧缓存，避免读路径继续返回旧目录的数据。
+	storeCache.Store(nil)
 
 	if err := ensureStoreLayout(); err != nil {
 		log.Fatalf("Failed to initialize database: %v", err)
 	}
-
-	if _, err := ReadStore(); err != nil {
+	initialized, err := readStoreUnlocked()
+	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
+	storeCache.Store(cloneStore(initialized))
 
 	log.Printf("Database initialized successfully: %s", storeDir)
 }
@@ -194,18 +201,18 @@ func hasExistingDataFiles(dir string) (bool, error) {
 
 func migrateLegacyDataFiles() error {
 	legacyPaths := map[string]string{
-		"api_keys.json":                  apiKeysFilePath,
-		"master_keys.json":               masterKeysFilePath,
-		"system_config.json":             systemConfigFilePath,
-		"health_state.json":              healthStateFilePath,
-		"model_catalog.json":             modelCatalogFilePath,
-		apiKeysFilePath:                  apiKeysFilePath,
-		masterKeysFilePath:               masterKeysFilePath,
-		systemConfigFilePath:             systemConfigFilePath,
-		"runtime/health_state.json":      healthStateFilePath,
-		"runtime/model_catalog.json":     modelCatalogFilePath,
-		healthStateFilePath:              healthStateFilePath,
-		modelCatalogFilePath:             modelCatalogFilePath,
+		"api_keys.json":              apiKeysFilePath,
+		"master_keys.json":           masterKeysFilePath,
+		"system_config.json":         systemConfigFilePath,
+		"health_state.json":          healthStateFilePath,
+		"model_catalog.json":         modelCatalogFilePath,
+		apiKeysFilePath:              apiKeysFilePath,
+		masterKeysFilePath:           masterKeysFilePath,
+		systemConfigFilePath:         systemConfigFilePath,
+		"runtime/health_state.json":  healthStateFilePath,
+		"runtime/model_catalog.json": modelCatalogFilePath,
+		healthStateFilePath:          healthStateFilePath,
+		modelCatalogFilePath:         modelCatalogFilePath,
 	}
 	for _, sourceRoot := range legacyDataRoots() {
 		for sourceRelative, targetRelative := range legacyPaths {
@@ -370,6 +377,8 @@ func ReadStore() (*Store, error) {
 
 // UsageStatsFilePath 返回用量统计的持久化文件路径；未初始化存储时返回空字符串。
 func UsageStatsFilePath() string {
+	storeMu.RLock()
+	defer storeMu.RUnlock()
 	if strings.TrimSpace(storeDir) == "" {
 		return ""
 	}
@@ -497,7 +506,9 @@ func writeStoreUnlocked(store *Store) error {
 // 这通常发生在 Windows / macOS 上：进程在 os.WriteFile 之后、fsync 之前崩溃或被强杀，
 // NTFS / APFS 把 metadata（含文件长度）刷到了磁盘，但数据本身还在 OS cache 里没刷。
 // 重启之后该文件以"已分配长度但全是零字节"出现，json.Unmarshal 会得到经典的
-//   `invalid character '\x00' looking for beginning of value`。
+//
+//	`invalid character '\x00' looking for beginning of value`。
+//
 // 把这种情况识别成"等同于不存在"是合理的：原始数据已经无法挽回，
 // 启动时退化为默认值好过整个进程起不来。
 func isAllNUL(data []byte) bool {
