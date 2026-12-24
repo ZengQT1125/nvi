@@ -9,15 +9,15 @@ import (
 	"strings"
 )
 
-// 参数覆盖：后台「系统设置 → 参数覆盖」里维护的一段 JSON 对象。
-// 网关在把请求转发给上游之前，会把它作为默认值合并进最终的上游请求体：
+// 参数覆盖：后台「系统设置 → 按模型参数覆盖」里为每个模型单独维护的 JSON 对象。
+// 网关在把请求转发给上游之前，会按最终上游模型取出对应配置作为默认值合并进请求体：
 //   - 上游请求体没有该字段 → 新增该字段（后台值生效）；
 //   - 上游请求体已有该字段 → 以请求传入的值为准，后台值不覆盖；
 //   - 两边都是 JSON 对象时递归合并：请求已有的子字段保持请求值，
 //     请求缺失的子字段用后台值补齐。
 //
-// 典型用法：在后台填 {"reasoning_effort":"high"}，客户端不带该参数时自动补上
-// high；客户端自己传了 {"reasoning_effort":"xhigh"} 则以 xhigh 为准。
+// 典型用法：只给模型 meta/llama-3.1-70b-instruct 配 {"reasoning_effort":"high"}，
+// 该模型客户端不带此参数时自动补上 high；其他模型不受影响。
 
 // ParseParamOverrides 解析后台配置的参数覆盖 JSON。
 // 空字符串 / null 视为「未配置」，返回 (nil, nil)；
@@ -54,11 +54,10 @@ func ParseParamOverrides(raw string) (map[string]any, error) {
 	return overrides, nil
 }
 
-// applyParamOverrides 把参数覆盖作为默认值合并进上游请求体。
-// 配置为空或非法、请求体不是 JSON 对象、或模型命中黑名单时原样返回，保证不影响正常转发。
-func applyParamOverrides(rawOverrides string, excludedModels []string, body []byte) []byte {
-	overrides, err := ParseParamOverrides(rawOverrides)
-	if err != nil || len(overrides) == 0 {
+// applyParamOverrides 按请求体中的上游模型取对应参数覆盖并作为默认值合并。
+// 模型未配置、配置为空或非法、请求体不是 JSON 对象时原样返回，保证不影响正常转发。
+func applyParamOverrides(overridesByModel map[string]string, body []byte) []byte {
+	if len(overridesByModel) == 0 {
 		return body
 	}
 
@@ -69,7 +68,12 @@ func applyParamOverrides(rawOverrides string, excludedModels []string, body []by
 		return body
 	}
 	model, _ := payload["model"].(string)
-	if modelListContainsFold(excludedModels, model) {
+	rawOverrides, ok := lookupModelParamOverrides(overridesByModel, model)
+	if !ok {
+		return body
+	}
+	overrides, err := ParseParamOverrides(rawOverrides)
+	if err != nil || len(overrides) == 0 {
 		return body
 	}
 
@@ -80,6 +84,23 @@ func applyParamOverrides(rawOverrides string, excludedModels []string, body []by
 		return body
 	}
 	return merged
+}
+
+// lookupModelParamOverrides 按上游模型 ID 查找参数覆盖（忽略大小写与首尾空白）。
+func lookupModelParamOverrides(overridesByModel map[string]string, model string) (string, bool) {
+	model = strings.TrimSpace(model)
+	if model == "" || len(overridesByModel) == 0 {
+		return "", false
+	}
+	if raw, ok := overridesByModel[model]; ok {
+		return raw, true
+	}
+	for candidate, raw := range overridesByModel {
+		if strings.EqualFold(strings.TrimSpace(candidate), model) {
+			return raw, true
+		}
+	}
+	return "", false
 }
 
 // mergeJSONObjects 把 src 作为默认值递归合并进 dst：

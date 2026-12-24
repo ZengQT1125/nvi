@@ -86,12 +86,69 @@ func GetUpstreamModels() fiber.Handler {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 		}
 		systemHealthStore.setModelCatalog(catalog)
+		pruneParamOverridesForCatalog(catalog)
 		return c.JSON(upstreamModelsResponse{
 			GeneratedAt:  time.Now(),
 			ProbeKeyName: probeKeyName,
 			Models:       catalog,
 		})
 	}
+}
+
+// pruneParamOverridesForCatalog 在上游模型目录刷新成功后清理已下线模型的参数覆盖，
+// 并把大小写不一致的模型键规范为目录里的模型 ID。
+func pruneParamOverridesForCatalog(catalog []healthModelCatalogItem) {
+	if len(catalog) == 0 {
+		return
+	}
+	canonicalIDs := make(map[string]string, len(catalog))
+	for _, item := range catalog {
+		id := strings.TrimSpace(item.ID)
+		if id != "" {
+			canonicalIDs[strings.ToLower(id)] = id
+		}
+	}
+	if len(canonicalIDs) == 0 {
+		return
+	}
+	_ = db.UpdateStore(func(store *db.Store) error {
+		current := store.SystemConfig.ParamOverridesByModel
+		if len(current) == 0 {
+			return nil
+		}
+		pruned := make(map[string]string, len(current))
+		for rawModel, rawOverride := range current {
+			modelID, exists := canonicalIDs[strings.ToLower(strings.TrimSpace(rawModel))]
+			if !exists {
+				continue
+			}
+			override := strings.TrimSpace(rawOverride)
+			if override == "" || override == "null" || override == "{}" {
+				continue
+			}
+			pruned[modelID] = override
+		}
+		if len(pruned) == 0 {
+			pruned = nil
+		}
+		if sameParamOverrideMap(current, pruned) {
+			return nil
+		}
+		store.SystemConfig.ParamOverridesByModel = pruned
+		return nil
+	})
+}
+
+func sameParamOverrideMap(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for key, value := range a {
+		if b[key] != value {
+			return false
+		}
+	}
+	return true
 }
 
 func hasDedicatedHealthProbeKey(keys []models.APIKey) bool {

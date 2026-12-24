@@ -156,7 +156,7 @@ export default function AdminShell({
       </div>
 
       <div className="ios-glass-soft flex items-center justify-between gap-2 rounded-[16px] px-3.5 py-2.5">
-        <span className="font-mono text-xs font-medium text-[var(--text-secondary)]">{version || "v4.9.0"}</span>
+        <span className="font-mono text-xs font-medium text-[var(--text-secondary)]">{version || "v4.10.0"}</span>
         <button
           type="button"
           onClick={handleLogout}

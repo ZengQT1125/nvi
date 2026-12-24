@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useState } from "react";
 import useSWR from "swr";
-import { Check, Copy, RefreshCw, Save, Search } from "lucide-react";
+import { Check, ChevronRight, Copy, RefreshCw, Save, Search } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -29,8 +30,7 @@ interface SystemConfig {
   enableClaude: boolean;
   enableGemini: boolean;
   anonymousAccess: boolean;
-  paramOverrides: string;
-  paramOverridesExcludedModels: string[];
+  paramOverridesByModel: Record<string, string>;
 }
 
 type UpstreamModelsResponse = {
@@ -67,16 +67,24 @@ const defaultConfig: SystemConfig = {
   enableClaude: true,
   enableGemini: true,
   anonymousAccess: false,
-  paramOverrides: "",
-  paramOverridesExcludedModels: [],
+  paramOverridesByModel: {},
 };
+
+function normalizeOverrideMap(value: unknown): Record<string, string> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, string> = {};
+  for (const [modelId, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof raw === "string") result[modelId] = raw;
+  }
+  return result;
+}
 
 function normalizeConfig(raw: Partial<SystemConfig> | null | undefined): SystemConfig {
   return {
     ...defaultConfig,
     ...raw,
     bypassProxyModels: Array.isArray(raw?.bypassProxyModels) ? raw.bypassProxyModels : [],
-    paramOverridesExcludedModels: Array.isArray(raw?.paramOverridesExcludedModels) ? raw.paramOverridesExcludedModels : [],
+    paramOverridesByModel: normalizeOverrideMap(raw?.paramOverridesByModel),
   };
 }
 
@@ -120,6 +128,15 @@ function validateParamOverrides(raw: string): string | null {
   return null;
 }
 
+function hasParamOverride(raw?: string): boolean {
+  const trimmed = (raw ?? "").trim();
+  return trimmed !== "" && trimmed !== "null" && trimmed !== "{}";
+}
+
+function compactOverridePreview(raw: string): string {
+  return raw.replace(/\s+/g, " ").trim();
+}
+
 export default function SystemConfigPage() {
   const [config, setConfig] = useState<SystemConfig>(defaultConfig);
   const [bypassText, setBypassText] = useState("");
@@ -129,6 +146,8 @@ export default function SystemConfigPage() {
   const [error, setError] = useState<string | null>(null);
   const [copiedPath, setCopiedPath] = useState<string | null>(null);
   const [modelSearch, setModelSearch] = useState("");
+  const [expandedModelId, setExpandedModelId] = useState<string | null>(null);
+  const [configuredOnly, setConfiguredOnly] = useState(false);
   const {
     data: upstreamModels,
     error: upstreamModelsError,
@@ -160,8 +179,6 @@ export default function SystemConfigPage() {
     setConfig((current) => ({ ...current, [key]: value }));
   };
 
-  const excludedModels = config.paramOverridesExcludedModels;
-  const excludedSet = useMemo(() => new Set(excludedModels), [excludedModels]);
   const upstreamModelIds = useMemo(
     () =>
       Array.from(
@@ -169,38 +186,57 @@ export default function SystemConfigPage() {
       ).sort((a, b) => a.localeCompare(b)),
     [upstreamModels],
   );
-  const upstreamModelIdSet = useMemo(() => new Set(upstreamModelIds), [upstreamModelIds]);
+  const catalogSet = useMemo(() => new Set(upstreamModelIds), [upstreamModelIds]);
+  // 模型目录已同步时，已下线模型的覆盖配置不再参与展示与保存。
+  const overrideMap = useMemo(() => {
+    if (catalogSet.size === 0) return config.paramOverridesByModel;
+    const entries = Object.entries(config.paramOverridesByModel);
+    const kept = entries.filter(([modelId]) => catalogSet.has(modelId));
+    return kept.length === entries.length ? config.paramOverridesByModel : Object.fromEntries(kept);
+  }, [catalogSet, config.paramOverridesByModel]);
+  const configuredModelIds = useMemo(
+    () => Object.keys(overrideMap).filter((modelId) => hasParamOverride(overrideMap[modelId])).sort((a, b) => a.localeCompare(b)),
+    [overrideMap],
+  );
+  const configuredSet = useMemo(() => new Set(configuredModelIds), [configuredModelIds]);
   const allModelIds = useMemo(
-    () => Array.from(new Set([...upstreamModelIds, ...excludedModels])).sort((a, b) => a.localeCompare(b)),
-    [upstreamModelIds, excludedModels],
+    () => (upstreamModelIds.length > 0 ? upstreamModelIds : configuredModelIds),
+    [upstreamModelIds, configuredModelIds],
   );
   const filteredModelIds = useMemo(() => {
     const q = modelSearch.trim().toLowerCase();
-    if (!q) return allModelIds;
-    return allModelIds.filter((id) => id.toLowerCase().includes(q));
-  }, [allModelIds, modelSearch]);
+    return allModelIds.filter((id) => {
+      if (configuredOnly && !configuredSet.has(id)) return false;
+      if (q && !id.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [allModelIds, configuredOnly, configuredSet, modelSearch]);
 
-  const toggleExcludedModel = (modelId: string, checked: boolean) => {
+  const setModelOverride = (modelId: string, raw: string) => {
     setConfig((current) => {
-      const currentList = current.paramOverridesExcludedModels;
-      const nextList = checked
-        ? currentList.includes(modelId)
-          ? currentList
-          : [...currentList, modelId]
-        : currentList.filter((id) => id !== modelId);
-      return { ...current, paramOverridesExcludedModels: nextList };
+      const next = { ...current.paramOverridesByModel };
+      if (raw.trim() === "") {
+        delete next[modelId];
+      } else {
+        next[modelId] = raw;
+      }
+      return { ...current, paramOverridesByModel: next };
     });
   };
 
-  const clearExcludedModels = () => {
-    setConfig((current) => ({ ...current, paramOverridesExcludedModels: [] }));
+  const clearModelOverride = (modelId: string) => {
+    setConfig((current) => {
+      const next = { ...current.paramOverridesByModel };
+      delete next[modelId];
+      return { ...current, paramOverridesByModel: next };
+    });
   };
 
   const saveConfig = async (nextConfig: SystemConfig, successMessage?: string) => {
     const payload: Record<string, unknown> = {
       ...nextConfig,
       bypassProxyModels: parseModelList(bypassText),
-      paramOverridesExcludedModels: nextConfig.paramOverridesExcludedModels,
+      paramOverridesByModel: overrideMap,
     };
     const res = await fetch("/api/system/config", {
       method: "PUT",
@@ -218,11 +254,14 @@ export default function SystemConfigPage() {
   };
 
   const save = async () => {
-    const paramError = validateParamOverrides(config.paramOverrides);
-    if (paramError) {
-      setMessage(null);
-      setError(paramError);
-      return;
+    for (const [modelId, raw] of Object.entries(overrideMap)) {
+      const paramError = validateParamOverrides(raw);
+      if (paramError) {
+        setMessage(null);
+        setError(`模型 ${modelId}：${paramError}`);
+        setExpandedModelId(modelId);
+        return;
+      }
     }
     setSaving(true);
     setMessage(null);
@@ -393,25 +432,12 @@ export default function SystemConfigPage() {
               <span className="block text-[11px] text-[var(--text-tertiary)]">命中模型跳过自定义上游地址，直连 NVIDIA 官方接口</span>
             </label>
 
-            <label className="block space-y-1.5">
-              <span className="text-xs font-medium text-[var(--text-secondary)]">默认参数覆盖（JSON）</span>
-              <Textarea
-                value={config.paramOverrides}
-                onChange={(e) => updateField("paramOverrides", e.target.value)}
-                placeholder={'{\n  "reasoning_effort": "high"\n}'}
-                className="min-h-28 font-mono text-xs leading-5"
-                spellCheck={false}
-                disabled={loading}
-              />
-              <span className="block text-[11px] text-[var(--text-tertiary)]">对话请求缺省补全，客户端已传字段优先</span>
-            </label>
-
             <div className="space-y-3 rounded-[16px] border border-[var(--glass-inner-border)] bg-[var(--glass-muted)] p-3.5">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-[var(--text-secondary)]">参数覆盖黑名单模型</div>
+                  <div className="text-xs font-medium text-[var(--text-secondary)]">按模型参数覆盖（JSON）</div>
                   <div className="mt-0.5 text-[11px] text-[var(--text-tertiary)]">
-                    勾选的模型不合并上面的默认参数覆盖；未勾选的模型照常生效。
+                    每个模型单独配置，只对该模型生效；未配置的模型不补参数，客户端已传字段优先。
                   </div>
                 </div>
                 <Button
@@ -448,15 +474,19 @@ export default function SystemConfigPage() {
                     disabled={loading}
                   />
                 </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={configuredOnly ? "default" : "outline"}
+                  onClick={() => setConfiguredOnly((value) => !value)}
+                  disabled={loading}
+                >
+                  仅看已配置
+                </Button>
                 <span className="shrink-0 text-[11px] text-[var(--text-tertiary)]">
-                  已选 {excludedModels.length} 个
+                  已配置 {configuredModelIds.length} 个
                   {upstreamModels?.generatedAt ? ` · 同步于 ${new Date(upstreamModels.generatedAt).toLocaleTimeString()}` : ""}
                 </span>
-                {excludedModels.length > 0 ? (
-                  <Button type="button" variant="ghost" size="sm" onClick={clearExcludedModels} disabled={loading}>
-                    清空已选
-                  </Button>
-                ) : null}
               </div>
 
               {filteredModelIds.length === 0 ? (
@@ -465,40 +495,77 @@ export default function SystemConfigPage() {
                     ? "正在同步上游模型..."
                     : modelSearch.trim()
                       ? "没有匹配的模型"
-                      : "暂无可用模型，请检查上游 Key 或稍后重试"}
+                      : configuredOnly
+                        ? "还没有已配置参数覆盖的模型"
+                        : "暂无可用模型，请检查上游 Key 或稍后重试"}
                 </div>
               ) : (
-                <div className="grid max-h-64 gap-1.5 overflow-y-auto pr-1 sm:grid-cols-2">
+                <div className="max-h-[28rem] space-y-1.5 overflow-y-auto pr-1">
                   {filteredModelIds.map((modelId) => {
-                    const checked = excludedSet.has(modelId);
-                    const inCatalog = upstreamModelIdSet.has(modelId);
+                    const rawOverride = overrideMap[modelId] ?? "";
+                    const configured = configuredSet.has(modelId);
+                    const expanded = expandedModelId === modelId;
                     return (
-                      <label
+                      <div
                         key={modelId}
-                        title={modelId}
-                        className={`flex cursor-pointer items-center gap-2 rounded-[12px] border px-3 py-2 font-mono text-xs transition-colors ${
-                          checked
-                            ? "border-[var(--primary)] bg-[var(--bg-selected)] font-medium text-[var(--primary)] shadow-[inset_0_1px_0_var(--glass-specular)]"
-                            : "border-[var(--glass-inner-border)] bg-[var(--glass-surface-strong)] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                        className={`rounded-[12px] border transition-colors ${
+                          expanded
+                            ? "border-[var(--primary)] bg-[var(--glass-surface-strong)] shadow-[var(--glass-shadow-sm)]"
+                            : "border-[var(--glass-inner-border)] bg-[var(--glass-surface-strong)]"
                         }`}
                       >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) => toggleExcludedModel(modelId, e.target.checked)}
-                          disabled={loading}
-                          className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-[var(--primary)]"
-                        />
-                        <span className="truncate">{modelId}</span>
-                        {!inCatalog ? (
-                          <span className="ml-auto shrink-0 font-sans text-[10px] text-[var(--text-tertiary)]">不在当前列表</span>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedModelId(expanded ? null : modelId)}
+                          className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left"
+                        >
+                          <ChevronRight
+                            className={`h-3.5 w-3.5 shrink-0 text-[var(--text-tertiary)] transition-transform ${expanded ? "rotate-90" : ""}`}
+                          />
+                          <span className="min-w-0 truncate font-mono text-xs text-[var(--text-primary)]">{modelId}</span>
+                          {configured ? (
+                            <Badge variant="accent" className="h-5 shrink-0 px-2 text-[10px]">
+                              已配置
+                            </Badge>
+                          ) : null}
+                          {!expanded ? (
+                            <span className="ml-auto max-w-[45%] shrink-0 truncate font-mono text-[11px] text-[var(--text-tertiary)]">
+                              {configured ? compactOverridePreview(rawOverride) : "未配置"}
+                            </span>
+                          ) : null}
+                        </button>
+                        {expanded ? (
+                          <div className="space-y-2 border-t border-[var(--glass-inner-border)] px-3 pb-3 pt-2.5">
+                            <Textarea
+                              value={rawOverride}
+                              onChange={(e) => setModelOverride(modelId, e.target.value)}
+                              placeholder={'{\n  "reasoning_effort": "high"\n}'}
+                              className="min-h-28 font-mono text-xs leading-5"
+                              spellCheck={false}
+                              disabled={loading}
+                            />
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] text-[var(--text-tertiary)]">留空即不覆盖；只对此模型生效，保存后立即生效。</span>
+                              {configured ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => clearModelOverride(modelId)}
+                                  disabled={loading}
+                                >
+                                  清除该模型覆盖
+                                </Button>
+                              ) : null}
+                            </div>
+                          </div>
                         ) : null}
-                      </label>
+                      </div>
                     );
                   })}
                 </div>
               )}
-              <div className="text-[11px] text-[var(--text-tertiary)]">模型列表同步自上游目录，保存设置后立即生效。</div>
+              <div className="text-[11px] text-[var(--text-tertiary)]">模型列表同步自上游目录；上游已下线的模型会自动移除对应参数覆盖。</div>
             </div>
           </CardContent>
         </Card>

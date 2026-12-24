@@ -77,13 +77,9 @@ type SystemConfig struct {
 	SilentFallbackOnExhaustion bool `json:"silent_fallback_on_exhaustion"`
 	// BypassProxyModels 里的模型不走上游代理（UpstreamBaseURL），直接连官方地址。
 	BypassProxyModels []string `json:"bypass_proxy_models,omitempty"`
-	// ParamOverrides 是管理员配置的参数覆盖 JSON 对象字符串。
-	// 转发上游前会作为默认值合并进最终请求体：请求没有的字段补上后台值，
-	// 请求已有的字段以请求为准（嵌套对象递归合并，请求缺失的子字段用后台值补齐）。
-	// 留空表示不覆盖；非法 JSON 在写入时会被 admin 接口拒绝。
-	ParamOverrides string `json:"param_overrides,omitempty"`
-	// ParamOverridesExcludedModels 是参数覆盖黑名单：命中的模型不合并 ParamOverrides。
-	ParamOverridesExcludedModels []string `json:"param_overrides_excluded_models,omitempty"`
+	// ParamOverridesByModel 按模型配置参数覆盖：key 为上游模型 ID，value 为 JSON 对象字符串。
+	// 未配置的模型不补默认参数；命中模型在转发上游前合并，请求已传字段优先。
+	ParamOverridesByModel map[string]string `json:"param_overrides_by_model,omitempty"`
 }
 
 func DefaultSystemConfig() SystemConfig {
@@ -116,11 +112,7 @@ func NormalizeSystemConfig(cfg SystemConfig) SystemConfig {
 		cfg.UpstreamBaseURL = defaults.UpstreamBaseURL
 	}
 	cfg.BypassProxyModels = normalizeModelNames(cfg.BypassProxyModels)
-	cfg.ParamOverridesExcludedModels = normalizeModelNames(cfg.ParamOverridesExcludedModels)
-	cfg.ParamOverrides = strings.TrimSpace(cfg.ParamOverrides)
-	if cfg.ParamOverrides == "null" || cfg.ParamOverrides == "{}" {
-		cfg.ParamOverrides = ""
-	}
+	cfg.ParamOverridesByModel = normalizeParamOverridesByModel(cfg.ParamOverridesByModel)
 	cfg.SchedulerStrategy = strings.TrimSpace(cfg.SchedulerStrategy)
 	if cfg.SchedulerStrategy == "" {
 		cfg.SchedulerStrategy = defaults.SchedulerStrategy
@@ -182,6 +174,26 @@ func normalizeModelNames(values []string) []string {
 		}
 		seen[model] = struct{}{}
 		result = append(result, model)
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+// normalizeParamOverridesByModel 去模型名与覆盖值的首尾空白，丢弃空模型、空值和空覆盖（null / {}）。
+func normalizeParamOverridesByModel(values map[string]string) map[string]string {
+	if len(values) == 0 {
+		return nil
+	}
+	result := make(map[string]string, len(values))
+	for rawModel, rawOverride := range values {
+		model := strings.TrimSpace(rawModel)
+		override := strings.TrimSpace(rawOverride)
+		if model == "" || override == "" || override == "null" || override == "{}" {
+			continue
+		}
+		result[model] = override
 	}
 	if len(result) == 0 {
 		return nil

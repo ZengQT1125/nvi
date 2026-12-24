@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -17,9 +18,13 @@ func decodeBody(t *testing.T, body []byte) map[string]any {
 	return payload
 }
 
+func overridesFor(model, raw string) map[string]string {
+	return map[string]string{model: raw}
+}
+
 func TestApplyParamOverridesAddsMissingField(t *testing.T) {
 	body := []byte(`{"model":"meta/llama-3.1-70b-instruct","messages":[]}`)
-	merged := applyParamOverrides(`{"reasoning_effort":"high"}`, nil, body)
+	merged := applyParamOverrides(overridesFor("meta/llama-3.1-70b-instruct", `{"reasoning_effort":"high"}`), body)
 
 	payload := decodeBody(t, merged)
 	if payload["reasoning_effort"] != "high" {
@@ -31,8 +36,8 @@ func TestApplyParamOverridesAddsMissingField(t *testing.T) {
 }
 
 func TestApplyParamOverridesKeepsRequestValue(t *testing.T) {
-	body := []byte(`{"reasoning_effort":"xhigh","max_tokens":128}`)
-	merged := applyParamOverrides(`{"reasoning_effort":"high"}`, nil, body)
+	body := []byte(`{"model":"meta/llama-3.1-70b-instruct","reasoning_effort":"xhigh","max_tokens":128}`)
+	merged := applyParamOverrides(overridesFor("meta/llama-3.1-70b-instruct", `{"reasoning_effort":"high"}`), body)
 
 	payload := decodeBody(t, merged)
 	if payload["reasoning_effort"] != "xhigh" {
@@ -44,8 +49,8 @@ func TestApplyParamOverridesKeepsRequestValue(t *testing.T) {
 }
 
 func TestApplyParamOverridesDeepMergesObjects(t *testing.T) {
-	body := []byte(`{"chat_template_kwargs":{"thinking":true},"stop":["a","b"]}`)
-	merged := applyParamOverrides(`{"chat_template_kwargs":{"thinking":false,"foo":"bar"},"stop":["c"]}`, nil, body)
+	body := []byte(`{"model":"meta/llama-3.1-70b-instruct","chat_template_kwargs":{"thinking":true},"stop":["a","b"]}`)
+	merged := applyParamOverrides(overridesFor("meta/llama-3.1-70b-instruct", `{"chat_template_kwargs":{"thinking":false,"foo":"bar"},"stop":["c"]}`), body)
 
 	payload := decodeBody(t, merged)
 	kwargs, ok := payload["chat_template_kwargs"].(map[string]any)
@@ -66,7 +71,7 @@ func TestApplyParamOverridesDeepMergesObjects(t *testing.T) {
 func TestApplyParamOverridesKeepsLargeNumbers(t *testing.T) {
 	// 请求缺失该字段时，后台大整数默认值必须原样补入，不被 float64 改写精度。
 	body := []byte(`{"model":"m"}`)
-	merged := applyParamOverrides(`{"seed":12345678901234567890}`, nil, body)
+	merged := applyParamOverrides(overridesFor("m", `{"seed":12345678901234567890}`), body)
 
 	if got := string(merged); !json.Valid(merged) || !strings.Contains(got, "12345678901234567890") {
 		t.Fatalf("large number lost in merge: %s", got)
@@ -76,7 +81,7 @@ func TestApplyParamOverridesKeepsLargeNumbers(t *testing.T) {
 func TestApplyParamOverridesIgnoresInvalidConfig(t *testing.T) {
 	body := []byte(`{"model":"m"}`)
 	for _, raw := range []string{"", "  ", "null", "{}", "[]", "not-json", `{"a":1} {"b":2}`} {
-		if got := string(applyParamOverrides(raw, nil, body)); got != string(body) {
+		if got := string(applyParamOverrides(overridesFor("m", raw), body)); got != string(body) {
 			t.Fatalf("raw %q changed body: %s", raw, got)
 		}
 	}
@@ -84,8 +89,43 @@ func TestApplyParamOverridesIgnoresInvalidConfig(t *testing.T) {
 
 func TestApplyParamOverridesIgnoresNonJSONBody(t *testing.T) {
 	body := []byte(`not-json`)
-	if got := string(applyParamOverrides(`{"reasoning_effort":"high"}`, nil, body)); got != string(body) {
+	if got := string(applyParamOverrides(overridesFor("m", `{"reasoning_effort":"high"}`), body)); got != string(body) {
 		t.Fatalf("non-JSON body was rewritten: %s", got)
+	}
+}
+
+func TestApplyParamOverridesIsolatesModels(t *testing.T) {
+	overrides := map[string]string{
+		"meta/llama-3.1-70b-instruct": `{"reasoning_effort":"high"}`,
+		"meta/llama-3.1-8b-instruct":  `{"reasoning_effort":"low","top_p":0.9}`,
+	}
+
+	seventy := decodeBody(t, applyParamOverrides(overrides, []byte(`{"model":"meta/llama-3.1-70b-instruct","messages":[]}`)))
+	if seventy["reasoning_effort"] != "high" {
+		t.Fatalf("70b reasoning_effort = %v, want high", seventy["reasoning_effort"])
+	}
+	if _, exists := seventy["top_p"]; exists {
+		t.Fatalf("70b received 8b override: %#v", seventy)
+	}
+
+	eight := decodeBody(t, applyParamOverrides(overrides, []byte(`{"model":"meta/llama-3.1-8b-instruct","messages":[]}`)))
+	if eight["reasoning_effort"] != "low" || eight["top_p"].(float64) != 0.9 {
+		t.Fatalf("8b overrides = %#v", eight)
+	}
+
+	unconfigured := []byte(`{"model":"meta/unconfigured","messages":[]}`)
+	if got := string(applyParamOverrides(overrides, unconfigured)); got != string(unconfigured) {
+		t.Fatalf("unconfigured model changed: %s", got)
+	}
+}
+
+func TestApplyParamOverridesMatchesModelIgnoringCaseAndWhitespace(t *testing.T) {
+	body := []byte(`{"model":"meta/llama-3.1-70b-instruct","messages":[]}`)
+	merged := applyParamOverrides(overridesFor("  Meta/Llama-3.1-70B-Instruct  ", `{"reasoning_effort":"high"}`), body)
+
+	payload := decodeBody(t, merged)
+	if payload["reasoning_effort"] != "high" {
+		t.Fatalf("reasoning_effort = %v, want high", payload["reasoning_effort"])
 	}
 }
 
@@ -105,40 +145,22 @@ func TestParseParamOverridesValidation(t *testing.T) {
 	}
 }
 
-func TestApplyParamOverridesSkipsExcludedModel(t *testing.T) {
-	body := []byte(`{"model":"meta/llama-3.1-70b-instruct","messages":[]}`)
-	for _, excluded := range [][]string{
-		{"meta/llama-3.1-70b-instruct"},
-		{"  Meta/Llama-3.1-70B-Instruct  "},
-		{"other/model", "meta/llama-3.1-70b-instruct"},
-	} {
-		if got := string(applyParamOverrides(`{"reasoning_effort":"high"}`, excluded, body)); got != string(body) {
-			t.Fatalf("excluded %#v changed body: %s", excluded, got)
-		}
-	}
-}
-
-func TestApplyParamOverridesAppliesToNonExcludedModel(t *testing.T) {
-	body := []byte(`{"model":"meta/llama-3.1-8b-instruct","messages":[]}`)
-	merged := applyParamOverrides(`{"reasoning_effort":"high"}`, []string{"meta/llama-3.1-70b-instruct"}, body)
-
-	payload := decodeBody(t, merged)
-	if payload["reasoning_effort"] != "high" {
-		t.Fatalf("reasoning_effort = %v, want high for non-excluded model", payload["reasoning_effort"])
-	}
-	if payload["model"] != "meta/llama-3.1-8b-instruct" {
-		t.Fatalf("model was lost: %v", payload["model"])
-	}
-}
-
-func TestParamOverridesExcludedModelsNormalized(t *testing.T) {
+func TestParamOverridesByModelNormalized(t *testing.T) {
 	cfg := models.NormalizeSystemConfig(models.SystemConfig{
-		ParamOverridesExcludedModels: []string{"  meta/a  ", "", "meta/a", "meta/b", "   "},
+		ParamOverridesByModel: map[string]string{
+			"  meta/a  ":  ` {"reasoning_effort":"high"} `,
+			"meta/empty":  "   ",
+			"meta/null":   " null ",
+			"meta/object": " {} ",
+			"":            `{"x":1}`,
+			"meta/b":      `{"top_p":0.9}`,
+		},
 	})
-	if len(cfg.ParamOverridesExcludedModels) != 2 {
-		t.Fatalf("黑名单应去空白、去空项、去重后剩 2 项，实际 %d 项: %#v", len(cfg.ParamOverridesExcludedModels), cfg.ParamOverridesExcludedModels)
+	want := map[string]string{
+		"meta/a": `{"reasoning_effort":"high"}`,
+		"meta/b": `{"top_p":0.9}`,
 	}
-	if cfg.ParamOverridesExcludedModels[0] != "meta/a" || cfg.ParamOverridesExcludedModels[1] != "meta/b" {
-		t.Fatalf("黑名单应保持首次出现顺序，实际 %#v", cfg.ParamOverridesExcludedModels)
+	if !reflect.DeepEqual(cfg.ParamOverridesByModel, want) {
+		t.Fatalf("ParamOverridesByModel = %#v, want %#v", cfg.ParamOverridesByModel, want)
 	}
 }
