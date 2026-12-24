@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -388,55 +387,6 @@ func (a *usageAccumulator) consumeChunk(chunk openAIStreamChunk) {
 	}
 }
 
-// openAIStreamUsageTracker 跨任意 chunk 边界解析 SSE 行，不保存完整 SSE 响应。
-type openAIStreamUsageTracker struct {
-	acc     usageAccumulator
-	pending []byte
-}
-
-func (t *openAIStreamUsageTracker) consume(raw []byte) {
-	for len(raw) > 0 {
-		idx := bytes.IndexByte(raw, '\n')
-		if idx < 0 {
-			t.pending = append(t.pending, raw...)
-			return
-		}
-		line := raw[:idx]
-		if len(t.pending) > 0 {
-			t.pending = append(t.pending, line...)
-			t.consumeLine(t.pending)
-			t.pending = t.pending[:0]
-		} else {
-			t.consumeLine(line)
-		}
-		raw = raw[idx+1:]
-	}
-}
-
-func (t *openAIStreamUsageTracker) consumeLine(line []byte) {
-	trimmed := strings.TrimSpace(string(line))
-	if !strings.HasPrefix(trimmed, "data:") {
-		return
-	}
-	payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
-	if payload == "" || payload == "[DONE]" {
-		return
-	}
-	var chunk openAIStreamChunk
-	if err := json.Unmarshal([]byte(payload), &chunk); err == nil {
-		t.acc.consumeChunk(chunk)
-	}
-}
-
-func (t *openAIStreamUsageTracker) totals(estPromptTokens int) usageTotals {
-	if len(t.pending) > 0 {
-		line := t.pending
-		t.pending = nil
-		t.consumeLine(line)
-	}
-	return t.acc.totals(estPromptTokens)
-}
-
 func (a *usageAccumulator) totals(estPromptTokens int) usageTotals {
 	totals := usageTotalsFromMap(a.usage)
 	if totals.PromptTokens > 0 || totals.CompletionTokens > 0 {
@@ -483,9 +433,23 @@ func parseOpenAIJSONUsage(body []byte, estPromptTokens int) usageTotals {
 }
 
 func parseOpenAIStreamUsageText(raw []byte, estPromptTokens int) usageTotals {
-	var tracker openAIStreamUsageTracker
-	tracker.consume(raw)
-	return tracker.totals(estPromptTokens)
+	var accumulator usageAccumulator
+	for _, line := range strings.Split(string(raw), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "data:") {
+			continue
+		}
+		payload := strings.TrimSpace(strings.TrimPrefix(trimmed, "data:"))
+		if payload == "" || payload == "[DONE]" {
+			continue
+		}
+		var chunk openAIStreamChunk
+		if err := json.Unmarshal([]byte(payload), &chunk); err != nil {
+			continue
+		}
+		accumulator.consumeChunk(chunk)
+	}
+	return accumulator.totals(estPromptTokens)
 }
 
 func parseEmbeddingsUsage(body []byte, estPromptTokens int) usageTotals {
